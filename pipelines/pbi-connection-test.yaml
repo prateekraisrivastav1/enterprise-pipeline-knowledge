@@ -1,0 +1,132 @@
+# =============================================================================
+# Power BI Service Principal - Connection Test Pipeline (throwaway)
+# =============================================================================
+# Verifies the DEV Power BI app registration can authenticate and see the
+# DEV-LDTI-Actuarial-PowerBI workspace. Delete this file once verified.
+#
+# Prereqs already in place:
+#   - Variable group 'act-powerbi-dev' links Key Vault 'DEV-Actuarial-PowerBI'
+#   - Secret variable name: DEV-LDTI-Actuarial-PowerBI (the client secret)
+#   - Tenant ID / Client ID supplied below (NON-secret identifiers)
+# =============================================================================
+
+trigger: none
+pr: none
+
+pool: AflacWindowsAgentPool   # Windows agent so we can use the Power BI cmdlets
+
+variables:
+  - group: act-powerbi-prod
+  - group: act-powerbi-pipeline-prod
+  # - name: PBI_TENANT_ID
+  #   value: "abd01cdb-e4e0-44db-b7eb-0451eda895e8"
+  # - name: PBI_CLIENT_ID
+  #   value: "a7488114-9527-4b42-9437-d48820efca9c"
+  # - name: PBI_WORKSPACE_ID
+  #   value: "081cf2fa-aea6-4331-b429-40c9b86c7272"   # DEV TEST
+  # - name: PBI_DATASET_ID
+  #   value: "fbe3ee82-e152-40ea-a5c0-29b28dcec763"   # Claim Reconciliation
+  - name: PBI_TIMEOUT_MIN
+    value: "30"
+
+steps:
+  - checkout: none
+
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+
+      Write-Host "--- Ensuring MicrosoftPowerBIMgmt module is available ---"
+      if (-not (Get-Module -ListAvailable -Name MicrosoftPowerBIMgmt)) {
+        Write-Host "Installing MicrosoftPowerBIMgmt for current user..."
+        Install-Module -Name MicrosoftPowerBIMgmt -Scope CurrentUser -Force -AllowClobber
+      }
+      Import-Module MicrosoftPowerBIMgmt
+
+      Write-Host "--- Connecting as service principal ---"
+      $secure = ConvertTo-SecureString "$env:PBI_CLIENT_SECRET" -AsPlainText -Force
+      $cred   = New-Object System.Management.Automation.PSCredential($env:PBI_CLIENT_ID, $secure)
+
+      Connect-PowerBIServiceAccount -ServicePrincipal -Credential $cred -TenantId $env:PBI_TENANT_ID | Out-Null
+      Write-Host "  [OK] Authenticated"
+      $ws = "99f0cec4-5426-4463-9873-556817c83bde"
+      $r  = Invoke-PowerBIRestMethod -Method GET -Url "groups/$ws/datasets"
+      ($r | ConvertFrom-Json).value | Select-Object name, id | Format-Table -AutoSize
+      Write-Host "--- Listing workspaces visible to the SP ---"
+      $ws = Get-PowerBIWorkspace -All
+      if (-not $ws) {
+        Write-Host "##vso[task.logissue type=warning]SP authenticated but sees NO workspaces. Check workspace membership."
+      } else {
+        $ws | Select-Object Name, Id, IsReadOnly | Format-Table -AutoSize | Out-String | Write-Host
+      }
+
+      $target = $ws | Where-Object { $_.Name -like "*Actuarial*" }
+      if ($target) {
+        Write-Host "  [OK] Found target workspace(s):"
+        $target | ForEach-Object { Write-Host "    - $($_.Name)  [$($_.Id)]" }
+      } else {
+        Write-Host "##vso[task.logissue type=warning]DEV-LDTI-Actuarial-PowerBI not visible. SP may need to be added to the workspace, or tenant setting not enabled."
+      }
+
+      Disconnect-PowerBIServiceAccount | Out-Null
+      Write-Host "--- Done ---"
+    displayName: "Test Power BI SP connection"
+    env:
+      # Map the Key Vault secret into an explicit env var so it is masked.
+      PBI_CLIENT_SECRET: $(PROD-LDTI-Actuarial-PowerBI)
+      PBI_CLIENT_ID: $(pbiClientId)
+      PBI_TENANT_ID: $(pbiTenantId)
+  # - powershell: |
+  #     $ErrorActionPreference = "Stop"
+
+  #     if (-not (Get-Module -ListAvailable -Name MicrosoftPowerBIMgmt)) {
+  #       Write-Host "Installing MicrosoftPowerBIMgmt..."
+  #       Install-Module -Name MicrosoftPowerBIMgmt -Scope CurrentUser -Force -AllowClobber
+  #     }
+  #     Import-Module MicrosoftPowerBIMgmt
+
+  #     Write-Host "--- Connecting as service principal ---"
+  #     $secure = ConvertTo-SecureString "$env:PBI_CLIENT_SECRET" -AsPlainText -Force
+  #     $cred   = New-Object System.Management.Automation.PSCredential($env:PBI_CLIENT_ID, $secure)
+  #     Connect-PowerBIServiceAccount -ServicePrincipal -Credential $cred -TenantId $env:PBI_TENANT_ID | Out-Null
+  #     Write-Host "  [OK] Authenticated"
+
+  #     $ws = "$env:PBI_WORKSPACE_ID"
+  #     $ds = "$env:PBI_DATASET_ID"
+
+  #     Write-Host "--- Triggering refresh (workspace $ws / dataset $ds) ---"
+  #     $body = @{ notifyOption = "NoNotification" } | ConvertTo-Json
+  #     Invoke-PowerBIRestMethod -Method POST -Url "groups/$ws/datasets/$ds/refreshes" -Body $body | Out-Null
+  #     Write-Host "  [OK] Refresh requested"
+
+  #     Write-Host "--- Waiting for completion (timeout: $env:PBI_TIMEOUT_MIN min) ---"
+  #     $deadline = (Get-Date).AddMinutes([int]$env:PBI_TIMEOUT_MIN)
+  #     do {
+  #       Start-Sleep -Seconds 20
+  #       $refreshes = Invoke-PowerBIRestMethod -Method GET -Url "groups/$ws/datasets/$ds/refreshes?`$top=1"
+  #       $latest = ($refreshes | ConvertFrom-Json).value[0]
+  #       $status = $latest.status
+  #       Write-Host "    status: $status"
+  #       if ((Get-Date) -gt $deadline) {
+  #         Write-Host "##vso[task.logissue type=error]Refresh did not complete within timeout."
+  #         exit 1
+  #       }
+  #     } while ($status -eq "Unknown")
+
+  #     if ($status -eq "Completed") {
+  #       Write-Host "  [OK] Refresh completed successfully"
+  #     } else {
+  #       Write-Host "##vso[task.logissue type=error]Refresh failed with status '$status'."
+  #       if ($latest.serviceExceptionJson) { Write-Host "  Detail: $($latest.serviceExceptionJson)" }
+  #       exit 1
+  #     }
+
+  #     Disconnect-PowerBIServiceAccount | Out-Null
+  #     Write-Host "--- Done ---"
+  #   displayName: "Refresh Claim Reconciliation (DEV TEST)"
+  #   env:
+  #     PBI_CLIENT_SECRET: $(DEV-LDTI-Actuarial-PowerBI)
+  #     PBI_CLIENT_ID: $(PBI_CLIENT_ID)
+  #     PBI_TENANT_ID: $(PBI_TENANT_ID)
+  #     PBI_WORKSPACE_ID: $(PBI_WORKSPACE_ID)
+  #     PBI_DATASET_ID: $(PBI_DATASET_ID)
+  #     PBI_TIMEOUT_MIN: $(PBI_TIMEOUT_MIN)

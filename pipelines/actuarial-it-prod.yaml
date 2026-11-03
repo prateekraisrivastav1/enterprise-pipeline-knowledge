@@ -1,0 +1,1704 @@
+# PROD CD Pipeline - manually triggered
+# Deploys multiple stories to PROD, keeping only the latest version of each file
+
+trigger: none
+pr: none
+
+parameters:
+  - name: releaseNumber
+    displayName: "Release Number"
+    type: string
+    default: " "
+    # e.g., 6.6.3-Planned-06-17-26-Release
+  - name: jiraStories
+    displayName: "JIRA Stories (comma-separated)"
+    type: string
+    default: " "
+    # e.g., AIST-1910,AIST-1920,AIST-1935
+  - name: deploySnowflake
+    displayName: "Deploy Snowflake Objects"
+    type: boolean
+    default: true
+  - name: deployJS7
+    displayName: "Deploy JS7 Objects"
+    type: boolean
+    default: true
+  - name: deployDataFiles
+    displayName: "Deploy Data Files (bat/sql to server)"
+    type: boolean
+    default: true
+  - name: deployPowerBIReports
+    displayName: "Deploy PowerBI Reports"
+    type: boolean
+    default: true
+  - name: deployJS7CalendarsAndSchedules
+    displayName: "Deploy JS7 Calendars & Schedules"
+    type: boolean
+    default: false
+  - name: dryRunOnly
+    displayName: "Dry Run Only (no actual deployment)"
+    type: boolean
+    default: false
+  - name: filesToExclude
+    displayName: "Files to exclude from deployment (comma/semicolon-separated filename patterns)"
+    type: string
+    default: " "
+    # e.g., R__table_*.sql,R__view_old_*.sql or R__mview_deprecated.sql
+    # Supports wildcards: * matches any characters, ? matches single character
+    # Patterns are case-insensitive and match against the full filename only (not path)
+
+pool: AflacAWSLinuxAgentPool
+
+resources:
+  repositories:
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+
+variables:
+  - name: componentName
+    value: "actuarial-it-snowflake"
+  - group: cloudsmith-actuarial-it
+  - name: targetEnv
+    value: "PROD"
+  - name: releaseNumber
+    value: "${{ parameters.releaseNumber }}"
+  - group: act-snowflake-prod
+
+# Set build name to include release
+name: "${{ parameters.releaseNumber }}_$(Date:yyyyMMdd)_$(Rev:r)"
+
+stages:
+  # =============================================
+  # Stage 1: Resolve & Validate Input
+  # =============================================
+  - stage: Resolve
+    displayName: "Validate Input Stories"
+    jobs:
+      - job: ValidateInput
+        displayName: "Parse & Validate JIRA Stories"
+        steps:
+          - checkout: none
+
+          - script: |
+              RAW_INPUT="${{ parameters.jiraStories }}"
+              RELEASE="${{ parameters.releaseNumber }}"
+
+              # Trim leading/trailing whitespace
+              RELEASE=$(echo "$RELEASE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+              RAW_INPUT=$(echo "$RAW_INPUT" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+
+              echo "=========================================="
+              echo "  PROD Deployment Request"
+              echo "=========================================="
+              echo "  Release:   $RELEASE"
+              echo "  Raw input: $RAW_INPUT"
+              echo ""
+              # Validate release number format
+              if [ -z "$RELEASE" ]; then
+                echo "##[error]Release number is required"
+                exit 1
+              fi
+              if ! echo "$RELEASE" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
+                echo "##[error]Release number contains invalid characters (allowed: A-Z a-z 0-9 . _ -)"
+                exit 1
+              fi
+              echo "  Release validated: $RELEASE"
+              # Clean and parse input
+              STORIES=$(echo "$RAW_INPUT" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u)
+              STORY_COUNT=$(echo "$STORIES" | grep -c . || true)
+
+              if [ "$STORY_COUNT" -eq 0 ]; then
+                echo "##[error]At least one JIRA story is required"
+                exit 1
+              fi
+
+              echo "  Stories to deploy ($STORY_COUNT):"
+              echo "$STORIES" | while read -r s; do
+                echo "    - $s"
+              done
+
+              # Validate format
+              INVALID=$(echo "$STORIES" | grep -vP '^AIST-[0-9]+$' || true)
+              if [ -n "$INVALID" ]; then
+                echo ""
+                echo "##[error]Invalid JIRA format detected:"
+                echo "$INVALID" | while read -r inv; do
+                  echo "  [INVALID] $inv"
+                done
+                exit 1
+              fi
+
+              # Output as semicolon-separated (safe for pipeline variables)
+              STORIES_LIST=$(echo "$STORIES" | paste -sd ';' -)
+              echo ""
+              echo "  Validated stories: $STORIES_LIST"
+              echo "##vso[task.setvariable variable=storiesList;isOutput=true]$STORIES_LIST"
+              echo "##vso[task.setvariable variable=storyCount;isOutput=true]$STORY_COUNT"
+              echo "##vso[task.setvariable variable=releaseNumber;isOutput=true]$RELEASE"
+            name: Validate
+            displayName: "Validate JIRA Story Input"
+
+  # =============================================
+  # Stage 2: Download All PRs for All Stories
+  # =============================================
+  - stage: PreparePROD
+    displayName: "Prepare PROD Deployment"
+    dependsOn: Resolve
+    variables:
+      storiesList: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storiesList'] ]
+      storyCount: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storyCount'] ]
+      releaseNumber: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+    jobs:
+      - job: DownloadAndConsolidate
+        displayName: "Download, Consolidate & Sort"
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          # Download every Cloudsmith story/PR bundle, then restore the local
+          # after-pr.zip paths consumed by the unchanged consolidation logic.
+          - script: |
+              set -euo pipefail
+              BUNDLES="$(Agent.TempDirectory)/cloudsmith-bundles"
+              DOWNLOAD_DIR="$(Build.ArtifactStagingDirectory)/downloads"
+              rm -rf "$BUNDLES" "$DOWNLOAD_DIR"
+              mkdir -p "$BUNDLES" "$DOWNLOAD_DIR"
+              python3 -m pip install --user cloudsmith-cli
+              export PATH="$HOME/.local/bin:$PATH"
+              python3 pipelines/cloudsmith_bundle_download.py \
+                --org "$(CLOUDSMITH_ORG)" \
+                --repo "$(CLOUDSMITH_REPO)" \
+                --stories "$(storiesList)" \
+                --tag-environment PROD \
+                --output "$BUNDLES"
+
+              find "$BUNDLES" -name manifest.json -print0 | while IFS= read -r -d '' manifest; do
+                bundle_dir=$(dirname "$manifest")
+                story=$(grep -oP '"jiraStory"\s*:\s*"\K[^"]+' "$manifest")
+                pr=$(grep -oP '"prNumber"\s*:\s*\K[0-9]+' "$manifest")
+                for mapping in 'snowflake:snowflake' 'js7:js7' 'scripts:data' 'powerbi:pbi'; do
+                  component=${mapping%%:*}; target=${mapping##*:}
+                  source="$bundle_dir/$component/after-pr"
+                  [ -d "$source" ] || continue
+                  dest="$DOWNLOAD_DIR/$target/$(componentName)/$story/PR-$pr/$component"
+                  mkdir -p "$dest"
+                  (cd "$source" && zip -qr "$dest/after-pr.zip" .)
+                done
+              done
+            displayName: "Download Cloudsmith bundles and restore PROD inputs"
+            env:
+              CLOUDSMITH_API_KEY: $(CLOUDSMITH_API_KEY)
+
+          # Consolidate: unzip all, latest PR wins per file
+          - script: |
+              set -e
+              echo "=========================================="
+              echo "  Consolidating Downloads"
+              echo "  Release: $(releaseNumber)"
+              echo "=========================================="
+
+              STORIES="$(storiesList)"
+              DOWNLOAD_DIR="$(Build.ArtifactStagingDirectory)/downloads"
+              CONSOLIDATED_DIR="$(Build.ArtifactStagingDirectory)/prod-deploy"
+
+              mkdir -p "$CONSOLIDATED_DIR/snowflake"
+              mkdir -p "$CONSOLIDATED_DIR/js7"
+              mkdir -p "$CONSOLIDATED_DIR/data"
+              mkdir -p "$CONSOLIDATED_DIR/pbi"
+
+              # Track all files and their source PR for deduplication
+              > /tmp/file_manifest.txt
+
+              # Parse requested stories into filter list
+              IFS=';' read -ra REQUESTED_STORIES <<< "$STORIES"
+
+              echo ""
+              echo "  Requested stories: ${REQUESTED_STORIES[*]}"
+              echo ""
+
+              # ============================================================
+              # Parse file exclusion patterns (comma or semicolon separated)
+              # Patterns support wildcards (* and ?) and are case-insensitive
+              # ============================================================
+              EXCLUDE_PATTERNS="${{ parameters.filesToExclude }}"
+              EXCLUDE_PATTERNS=$(echo "$EXCLUDE_PATTERNS" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' || true)
+              
+              if [ -n "$EXCLUDE_PATTERNS" ]; then
+                echo "--- Files to exclude from deployment ---"
+                echo "$EXCLUDE_PATTERNS" | sed 's/^/  Pattern: /'
+                echo ""
+              fi
+
+              # Function to check if a filename matches any exclusion pattern
+              is_excluded() {
+                local filename="$1"
+                if [ -z "$EXCLUDE_PATTERNS" ]; then
+                  return 1  # No patterns = not excluded
+                fi
+                
+                while IFS= read -r pattern; do
+                  [ -z "$pattern" ] && continue
+                  # Convert shell glob to regex (case-insensitive)
+                  # * → .* , ? → .
+                  regex=$(printf '%s\n' "$pattern" | sed 's/\./\\./g' | sed 's/\*/.*/g' | sed 's/?/./g')
+                  if echo "$filename" | grep -qiE "^${regex}$"; then
+                    return 0  # Match found = excluded
+                  fi
+                done <<< "$EXCLUDE_PATTERNS"
+                return 1  # No match = not excluded
+              }
+
+              for OBJ_TYPE in snowflake js7 data pbi; do
+              echo "--- Processing $OBJ_TYPE artifacts ---"
+                # Find all downloaded zips for this object type
+                # Path structure: downloads/<obj_type>/.../STORY/PR-NN/<obj_type>/after-pr.zip
+                #
+                # "Latest PR wins" relies on iteration ORDER (the last zip extracted
+                # overwrites the file). We MUST sort by the numeric PR value GLOBALLY,
+                # not by the full path. A plain `sort -V` sorts the whole path string,
+                # and because the story folder (AIST-NNNN) comes BEFORE the PR segment,
+                # it groups by story first - so a lower PR in a later-sorted story
+                # (e.g. AIST-1951/PR-62) would wrongly overwrite a higher PR in an
+                # earlier story (e.g. AIST-1650/PR-84) for a file shared across stories.
+                #
+                # Decorate each path with its extracted PR number, sort numerically
+                # ascending, then strip the prefix - so the true highest PR is always
+                # processed LAST and wins regardless of which story folder it lives in.
+                find "$DOWNLOAD_DIR/${OBJ_TYPE}" -name "after-pr.zip" 2>/dev/null \
+                  | while IFS= read -r zip_path; do
+                      zp_pr=$(echo "$zip_path" | grep -oP 'PR-\K[0-9]+' | head -1)
+                      printf '%s\t%s\n' "${zp_pr:-0}" "$zip_path"
+                    done \
+                  | sort -n -k1,1 \
+                  | cut -f2- \
+                  | while read -r ZIP_FILE; do
+
+                  # Extract story and PR from the path
+                  # The path contains: .../actuarial-it-snowflake/AIST-NNNN/PR-NN/obj_type/after-pr.zip
+                  STORY=$(echo "$ZIP_FILE" | grep -oP 'AIST-[0-9]+' | head -1)
+                  PR_DIR=$(echo "$ZIP_FILE" | grep -oP 'PR-[0-9]+' | head -1)
+                  PR_NUM=$(echo "$PR_DIR" | sed 's/PR-//')
+
+                  # Skip if this story wasn't requested
+                  MATCH=0
+                  for REQ in "${REQUESTED_STORIES[@]}"; do
+                    if [ "$REQ" = "$STORY" ]; then
+                      MATCH=1
+                      break
+                    fi
+                  done
+
+                  if [ "$MATCH" -eq 0 ]; then
+                    continue
+                  fi
+
+                  echo "  [FOUND] $STORY / $PR_DIR / $OBJ_TYPE"
+
+                  # Extract and consolidate (latest PR overwrites earlier)
+                  EXTRACT_DIR="/tmp/extract_${STORY}_${PR_DIR}_${OBJ_TYPE}"
+                  rm -rf "$EXTRACT_DIR"
+                  mkdir -p "$EXTRACT_DIR"
+                  unzip -o "$ZIP_FILE" -d "$EXTRACT_DIR/" > /dev/null 2>&1
+
+                  if [ "$OBJ_TYPE" = "pbi" ]; then
+                    # Each PR ships complete PBIP bundles; drop the older copy first so files a newer PR deleted do not survive.
+                    find "$EXTRACT_DIR" -type f | sed "s|^$EXTRACT_DIR/||; s|^pbi/||" \
+                      | sed -nE 's#^(.*)\.(Report|SemanticModel)/.*$#\1#p; s#^(.*)\.pbip$#\1#p' | sort -u \
+                      | while IFS= read -r bundle_root; do
+                          [ -z "$bundle_root" ] && continue
+                          rm -rf "$CONSOLIDATED_DIR/pbi/${bundle_root}.pbip" "$CONSOLIDATED_DIR/pbi/${bundle_root}.Report" "$CONSOLIDATED_DIR/pbi/${bundle_root}.SemanticModel"
+                          awk -F'|' -v r="$bundle_root" '!($1=="pbi" && ($5==r".pbip" || index($5, r".Report/")==1 || index($5, r".SemanticModel/")==1))' /tmp/file_manifest.txt > /tmp/file_manifest.tmp
+                          mv /tmp/file_manifest.tmp /tmp/file_manifest.txt
+                        done
+                  fi
+
+                  find "$EXTRACT_DIR" -type f | while read -r file; do
+                    BASENAME=$(basename "$file")
+                    
+                    # Check if this file should be excluded
+                    if is_excluded "$BASENAME"; then
+                      echo "  [EXCLUDED] $STORY / $BASENAME (matches exclusion pattern)"
+                      continue
+                    fi
+                    if [ "$OBJ_TYPE" = "js7" ]; then
+                      # Preserve folder structure for JS7 (e.g., js7/ACTUARIAL-IT/TierOne/...)
+                      # Strip the extract dir and the leading "js7/" from the zip structure
+                      REL_PATH="${file#$EXTRACT_DIR/}"
+                      # Remove leading "js7/" if present (zip contains js7/ACTUARIAL-IT/...)
+                      REL_PATH="${REL_PATH#js7/}"
+                      DEST_DIR="$CONSOLIDATED_DIR/js7/$(dirname "$REL_PATH")"
+                      mkdir -p "$DEST_DIR"
+                      cp "$file" "$DEST_DIR/$BASENAME"
+                      # DEST_REL = path relative to the object-type root (uniquely
+                      # identifies a JS7 file; same basename can live in 2 folders)
+                      DEST_REL="$REL_PATH"
+                    elif [ "$OBJ_TYPE" = "data" ]; then
+                      # Preserve folder structure for data files (e.g., scripts/TierOne/USER_DATA/...)
+                      REL_PATH="${file#$EXTRACT_DIR/}"
+                      # Remove leading "scripts/" or "data/" if present from zip structure
+                      REL_PATH="${REL_PATH#scripts/}"
+                      REL_PATH="${REL_PATH#data/}"
+                      DEST_DIR="$CONSOLIDATED_DIR/data/$(dirname "$REL_PATH")"
+                      mkdir -p "$DEST_DIR"
+                      cp "$file" "$DEST_DIR/$BASENAME"
+                      DEST_REL="$REL_PATH"
+                    elif [ "$OBJ_TYPE" = "pbi" ]; then
+                      # PBIP bundles are nested (<name>.pbip, <name>.Report/, <name>.SemanticModel/)
+                      REL_PATH="${file#$EXTRACT_DIR/}"
+                      REL_PATH="${REL_PATH#pbi/}"
+                      DEST_DIR="$CONSOLIDATED_DIR/pbi/$(dirname "$REL_PATH")"
+                      mkdir -p "$DEST_DIR"
+                      cp "$file" "$DEST_DIR/$BASENAME"
+                      DEST_REL="$REL_PATH"
+                    else
+                      # snowflake is flat, so the relative path is the basename
+                      cp "$file" "$CONSOLIDATED_DIR/${OBJ_TYPE}/$BASENAME"
+                      DEST_REL="$BASENAME"
+                    fi
+                    # Manifest fields: OBJ_TYPE|BASENAME|STORY|PR_NUM|DEST_REL
+                    # Dedup/reporting keys on DEST_REL (the unique destination path),
+                    # NOT the basename, so identical filenames in different JS7/data
+                    # subfolders are correctly treated as separate files.
+                    echo "${OBJ_TYPE}|${BASENAME}|${STORY}|${PR_NUM}|${DEST_REL}" >> /tmp/file_manifest.txt
+                  done
+
+                  rm -rf "$EXTRACT_DIR"
+                done
+              done
+
+              echo ""
+              echo "=========================================="
+              echo "  Consolidation Summary"
+              echo "=========================================="
+              echo "  Final files (latest PR version only):"
+              for OBJ_TYPE in snowflake js7 data pbi; do
+                COUNT=$(find "$CONSOLIDATED_DIR/${OBJ_TYPE}" -type f 2>/dev/null | wc -l)
+                if [ "$COUNT" -gt 0 ]; then
+                  echo ""
+                  echo "  [$OBJ_TYPE] $COUNT files:"
+                  find "$CONSOLIDATED_DIR/${OBJ_TYPE}" -type f | sort | while read -r f; do
+                    # REL = path relative to the object-type root (unique per file).
+                    # Look up the source PR by the full relative path so files with
+                    # the same basename in different subfolders are not confused.
+                    REL="${f#$CONSOLIDATED_DIR/${OBJ_TYPE}/}"
+                    SOURCE=$(awk -F'|' -v t="$OBJ_TYPE" -v r="$REL" \
+                      '$1==t && $5==r {src=$3 "/PR-" $4} END {print src}' /tmp/file_manifest.txt)
+                    echo "    $REL  ← $SOURCE"
+                  done
+                fi
+              done
+
+              # Generate deduplication report
+              # A true duplicate is the SAME destination path (OBJ_TYPE|DEST_REL)
+              # coming from more than one PR - the earlier one(s) were overwritten.
+              # Keying on DEST_REL (not basename) avoids false positives for JS7/data
+              # files that share a basename but live in different subfolders.
+              echo ""
+              echo "  Deduplication report:"
+              sort -t'|' -k1,1 -k5,5 /tmp/file_manifest.txt | awk -F'|' '{
+                key=$1"|"$5
+                if (key in seen) {
+                  dupes[key]++
+                }
+                seen[key]=$3"|"$4
+                } END {
+                for (k in dupes) {
+                  split(k, parts, "|")
+                  printf "    [DEDUP] %s (%s) - %d earlier versions superseded\n", parts[2], parts[1], dupes[k]
+                }
+              }'
+
+              # ============================================================
+              # JS7 duplicate object-name guard (fail fast)
+              # JS7 requires object names to be UNIQUE across the ENTIRE inventory,
+              # not just per folder. Two JS7 objects with the SAME basename but
+              # DIFFERENT destination paths (different folders) are two distinct
+              # files that JOC will reject on import (the second store fails).
+              # Detect that here - same OBJ_TYPE=js7 + same basename (field 2) but
+              # more than one distinct DEST_REL (field 5) - and fail the build with
+              # a clear message naming every conflicting path and its source PR,
+              # instead of failing confusingly later in the JS7 deploy stage.
+              # ============================================================
+              echo ""
+              echo "  JS7 name-uniqueness check:"
+              JS7_DUP_REPORT=$(awk -F'|' '
+                $1 == "js7" {
+                  key = $2                       # basename (JS7 object name + ext)
+                  if (!(key SUBSEP $5 in seenpath)) {
+                    seenpath[key SUBSEP $5] = 1
+                    paths[key] = paths[key] sprintf("      - %s  (from %s/PR-%s)\n", $5, $3, $4)
+                    count[key]++
+                  }
+                }
+                END {
+                  for (k in count) {
+                    if (count[k] > 1) {
+                      printf "  [CONFLICT] JS7 object name \"%s\" is used by %d different files:\n%s", k, count[k], paths[k]
+                    }
+                  }
+                }
+              ' /tmp/file_manifest.txt)
+
+              if [ -n "$JS7_DUP_REPORT" ]; then
+                echo "$JS7_DUP_REPORT"
+                echo ""
+                echo "  JS7 object names must be unique across the whole inventory."
+                echo "  Rename one of the conflicting objects (file name, the object's"
+                echo "  internal name, and any references) so the names are unique,"
+                echo "  then re-run the pipeline."
+                echo "##vso[task.logissue type=error]Duplicate JS7 object name(s) detected across folders - see log for the conflicting paths and stories."
+                rm -f /tmp/file_manifest.txt
+                exit 1
+              else
+                echo "    [OK] No duplicate JS7 object names."
+              fi
+
+              # ============================================================
+              # Persist the WINNING owner of every file into the artifact.
+              # The deployment tracker uses this to attribute each deployed
+              # file to the JIRA story it actually came from, instead of
+              # recording every file against every story in the release.
+              # Winner = highest PR number for a given OBJ_TYPE|DEST_REL
+              # (same "latest PR wins" rule used during extraction).
+              # Output format: OBJ_TYPE|BASENAME|STORY|PR_NUM|DEST_REL
+              # ============================================================
+              mkdir -p "$CONSOLIDATED_DIR/_manifest"
+              sort -t'|' -k1,1 -k5,5 -k4,4n /tmp/file_manifest.txt \
+                | awk -F'|' '{ win[$1"|"$5] = $0 } END { for (k in win) print win[k] }' \
+                | sort > "$CONSOLIDATED_DIR/_manifest/file_owners.dat"
+              echo ""
+              echo "  Ownership manifest written: $(wc -l < "$CONSOLIDATED_DIR/_manifest/file_owners.dat") entries"
+
+              rm -f /tmp/file_manifest.txt
+            displayName: "Consolidate & Deduplicate"
+
+          # Transform DEV → PROD 
+          - script: |
+              echo "=========================================="
+              echo "  Transforming DEV → PROD"
+              echo "=========================================="
+
+              DEPLOY_DIR="$(Build.ArtifactStagingDirectory)/prod-deploy"
+
+              # Define binary extensions to skip
+              BINARY_EXT="pbit|pbix|xlsx|xls|zip|7z|png|jpg|gif|pdf|exe|dll"
+
+              # Find all text files
+              TEXT_FILES=$(find "$DEPLOY_DIR" -type f \( -name "*.sql" -o -name "*.txt" -o -name "*.bat" -o -name "*.json" -o -name "*.xml" -o -name "*.ps1" -o -name "*.ini" \) | grep -vE "\.($BINARY_EXT)$")
+
+              TRANSFORM_COUNT=0
+              while IFS= read -r file; do
+                [ -z "$file" ] && continue
+                ORIGINAL_HASH=$(md5sum "$file" | awk '{print $1}')
+                # Strip a leading UTF-8 BOM (EF BB BF). Files packaged from the DEV
+                # jFrog artifact can carry a BOM that Snowflake/schemachange rejects
+                # with "syntax error line 1 at position 0 unexpected '<U+FEFF>C'".
+                # Use Perl (already a dependency below) with explicit byte codes so
+                # the strip is portable: GNU sed does NOT interpret \xEF\xBB\xBF in
+                # the search pattern, so a sed-based strip silently no-ops on many
+                # agents. $. == 1 limits the substitution to the first line only.
+                perl -i -pe 's/^\xEF\xBB\xBF// if $. == 1' "$file"
+
+                # ============================================================
+                # Server/Environment name replacements (order matters - longest first)
+                # Chain: DEV(DCASTS) → UAT(SCASTS) → PROD(PDALDTI)
+                # Direct: DCASTS → PDALDTI
+                # ============================================================
+                sed -i 's/DCASTS/PDALDTI/g' "$file"
+                sed -i 's/dcasts/pdaldti/g' "$file"
+                sed -i 's/DCDTPHFAM01/PCDTPHFAM01/gi' "$file"
+                sed -i 's/actuarial-d-user/actuarial-user/gi' "$file"
+
+                # Password/account replacements
+                # Chain: DEV(aflactest) → UAT(AflacUAT2024) → PROD(AflacPROD2025)
+                sed -i 's/aflactest/AflacPROD2025/g' "$file"
+
+                # Snowflake account
+                # Chain: DEV(devsnowflakeacct) → UAT(uatsnowflakeacct) → PROD(prodsnowflakeacct)
+                sed -i 's/devsnowflakeacct/prodsnowflakeacct/g' "$file"
+
+                # DEI server name
+                # Chain: DEV(ddadei01) → PROD(pdadei01)
+                sed -i 's/ddadei01/pdadei01/gi' "$file"
+
+                # SMTP server
+                sed -i 's/email\.nt\.lab\.com/internalmail.aflac.com/g' "$file"
+
+                # 7-Zip path
+                sed -i 's|D:\\Program Files\\7-Zip|C:\\Program Files\\7-Zip|g' "$file"
+
+                # ============================================================
+                # JS7 Controller references
+                # ============================================================
+                sed -i 's/DEV01-Production/PROD01-Production/g' "$file"
+                sed -i 's/DEV02-Production/PROD01-Production/g' "$file"
+                sed -i 's/TEST01-Production/PROD01-Production/g' "$file"
+
+                # ============================================================
+                # Path replacements (forward slash variants)
+                # In DEV files these may have _Dev_ or no env suffix
+                # ============================================================
+                sed -i 's|/Individual_Dev/|/Individual/|g' "$file"
+                sed -i 's|/Group_Dev/|/Group/|g' "$file"
+                sed -i 's|/TierOne_Dev/|/TierOne/|g' "$file"
+
+                # Path replacements (backslash variants)
+                sed -i 's|\\Group_Dev\\|\\Group\\|g' "$file"
+                sed -i 's|\\Individual_Dev\\|\\Individual\\|g' "$file"
+                sed -i 's|\\Tierone_Dev\\|\\Tierone\\|g' "$file"
+
+                # DEI folder replacements
+                sed -i 's|\\Milliman\\|\\Milliman_DEI\\|g' "$file"
+                sed -i 's|\\DEIRoot\\|\\DEIWatchFolder\\|g' "$file"
+
+                # ============================================================
+                # Environment word replacement (case-preserving with boundaries)
+                # Must run AFTER specific replacements above
+                # ============================================================
+                perl -i -pe '
+                  s/(?<![a-zA-Z\\%])DEV(?![a-zA-Z0-9%])/PROD/g;
+                  s/(?<![a-zA-Z\\%])dev(?![a-zA-Z0-9%])/prod/g;
+                ' "$file"
+
+                # ============================================================
+                # Email handling
+                # Keep Actuarial-PDALDTI01 as FROM, replace all others
+                # ============================================================
+                perl -i -pe '
+                  s/Actuarial-PDALDTI01\@aflac\.com/__KEEP_FROM_EMAIL__/gi;
+                  s/(?<!\\)[A-Za-z0-9._%+\-]+\@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(\s*[;,]\s*(?<!\\)[A-Za-z0-9._%+\-]+\@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})*(\s*[;,]\s*)?/ldtisupportteam\@aflac.com/g;
+                  s/__KEEP_FROM_EMAIL__/Actuarial-PDALDTI01\@aflac.com/g;
+                ' "$file"
+
+                NEW_HASH=$(md5sum "$file" | awk '{print $1}')
+                if [ "$ORIGINAL_HASH" != "$NEW_HASH" ]; then
+                  echo "  [TRANSFORMED] $(basename $file)"
+                  TRANSFORM_COUNT=$((TRANSFORM_COUNT + 1))
+                fi
+              done <<< "$TEXT_FILES"
+              echo ""
+              echo "  Files transformed: $TRANSFORM_COUNT"
+
+              # ============================================================
+              # Rename files with environment suffix
+              # ============================================================
+              echo ""
+              echo "--- Renaming files ---"
+              find "$DEPLOY_DIR" -type f | sort | while read -r file; do
+                BASENAME=$(basename "$file")
+                DIR=$(dirname "$file")
+                NEW_NAME="$BASENAME"
+                NEW_NAME=$(echo "$NEW_NAME" | sed 's/_DEV_/_PROD_/g')
+                NEW_NAME=$(echo "$NEW_NAME" | sed 's/_dev_/_prod_/g')
+
+                if [ "$BASENAME" != "$NEW_NAME" ]; then
+                  if [ ! -f "$DIR/$NEW_NAME" ]; then
+                    mv "$file" "$DIR/$NEW_NAME"
+                    echo "  File renamed: $BASENAME → $NEW_NAME"
+                  else
+                    echo "  [WARN] Cannot rename $BASENAME → $NEW_NAME (target exists)"
+                  fi
+                fi
+              done
+
+              # ============================================================
+              # Rename folders (deepest first to avoid path conflicts)
+              # ============================================================
+              echo ""
+              echo "--- Renaming folders ---"
+              find "$DEPLOY_DIR" -type d -depth | while read -r dir; do
+                DIRNAME=$(basename "$dir")
+                PARENT=$(dirname "$dir")
+                NEW_NAME="$DIRNAME"
+                NEW_NAME=$(echo "$NEW_NAME" | sed 's/_DEV_/_PROD_/g')
+                NEW_NAME=$(echo "$NEW_NAME" | sed 's/_dev_/_prod_/g')
+
+                if [ "$DIRNAME" != "$NEW_NAME" ]; then
+                  if [ ! -d "$PARENT/$NEW_NAME" ]; then
+                    mv "$dir" "$PARENT/$NEW_NAME"
+                    echo "  Folder renamed: $DIRNAME → $NEW_NAME"
+                  fi
+                fi
+              done
+
+              echo ""
+              echo "=========================================="
+              echo "  Transform Complete"
+              echo "=========================================="
+            name: Transform
+            displayName: "Transform DEV → PROD"
+
+          # Apply PROD-specific path/param replacements from config file
+          # Developers can add new rules by editing prod-replacements.json in the repo
+          - script: |
+              CONFIG_FILE="$(Build.SourcesDirectory)/pipelines/prod-replacements.json"
+              SCRIPT_FILE="$(Build.SourcesDirectory)/pipelines/apply_prod_replacements.py"
+              DEPLOY_DIR="$(Build.ArtifactStagingDirectory)/prod-deploy"
+
+              if [ ! -f "$CONFIG_FILE" ]; then
+                echo "[SKIP] No prod-replacements.json found in repo - skipping PROD-specific replacements"
+                exit 0
+              fi
+
+              python3 "$SCRIPT_FILE" \
+                --config "$CONFIG_FILE" \
+                --deploy-dir "$DEPLOY_DIR"
+            displayName: "Apply PROD-Specific Replacements"
+
+          # Sort Snowflake files by execution order
+          - script: |
+              DEPLOY_ROOT="$(Build.ArtifactStagingDirectory)/prod-deploy/snowflake"
+              ORDERED_ROOT="$(Build.ArtifactStagingDirectory)/prod-deploy/snowflake-ordered"
+
+              rm -rf "$ORDERED_ROOT"
+              mkdir -p "$ORDERED_ROOT"
+
+              find "$DEPLOY_ROOT" -name "*.sql" -type f 2>/dev/null > /tmp/sql_file_list.txt
+              FILE_COUNT=$(wc -l < /tmp/sql_file_list.txt)
+              echo "  SQL files found in source: $FILE_COUNT"
+
+              if [ "$FILE_COUNT" -eq 0 ]; then
+                echo "[SKIP] No Snowflake SQL files to sort"
+                echo "##vso[task.setvariable variable=hasSnowflake;isOutput=true]false"
+                exit 0
+              fi
+
+              echo "--- Sorting Snowflake files by execution order ---"
+
+              get_order() {
+                local filename
+                filename=$(basename "$1")
+                case "$filename" in
+                  R__ff_*)     echo "01" ;;
+                  R__stage_*)  echo "02" ;;
+                  R__seq_*)    echo "03" ;;
+                  R__table_*)  echo "04" ;;
+                  R__mview_*)  echo "05" ;;
+                  R__stream_*) echo "06" ;;
+                  R__view_*)   echo "07" ;;
+                  R__fn_*)     echo "08" ;;
+                  R__sp_*)     echo "09" ;;
+                  R__task_*)   echo "10" ;;
+                  R__pipe_*)   echo "11" ;;
+                  V[0-9]*)     echo "12" ;;
+                  schema_*|db_*) echo "SKIP" ;;
+                  *)           echo "99" ;;
+                esac
+              }
+
+              while IFS= read -r sql_file; do
+                [ -z "$sql_file" ] && continue
+                BASENAME=$(basename "$sql_file")
+                ORDER=$(get_order "$sql_file")
+
+                if [ "$ORDER" = "SKIP" ]; then
+                  echo "  [SKIP] $BASENAME (db/schema - not deployed via pipeline)"
+                  continue
+                fi
+
+                mkdir -p "$ORDERED_ROOT/$ORDER"
+                cp "$sql_file" "$ORDERED_ROOT/$ORDER/$BASENAME"
+                echo "  [$ORDER] $BASENAME"
+
+              done < /tmp/sql_file_list.txt
+
+              find "$ORDERED_ROOT" -name "*.sql" -type f > /tmp/ordered_file_list.txt
+              TOTAL_FILES=$(wc -l < /tmp/ordered_file_list.txt)
+              echo ""
+              echo "  Total files: $TOTAL_FILES"
+              echo "  Structure:"
+              sort /tmp/ordered_file_list.txt | sed 's|.*/snowflake-ordered/|  |'
+
+              if [ "$TOTAL_FILES" -gt 0 ]; then
+                echo "##vso[task.setvariable variable=hasSnowflake;isOutput=true]true"
+              else
+                echo "##vso[task.setvariable variable=hasSnowflake;isOutput=true]false"
+              fi
+
+              rm -f /tmp/sql_file_list.txt /tmp/ordered_file_list.txt
+            name: Sort
+            displayName: "Sort Snowflake by Execution Order"
+          # Wrap Jinja-conflicting files with {% raw %} tags
+          - script: |
+              ORDERED_ROOT="$(Build.ArtifactStagingDirectory)/prod-deploy/snowflake-ordered"
+
+              echo "--- Wrapping Jinja-conflicting SQL files ---"
+              WRAPPED=0
+
+              while IFS= read -r sp_file; do
+                [ -z "$sp_file" ] && continue
+                # Check if file contains {{ but no {% raw %}
+                if grep -q '{{' "$sp_file" && ! grep -q '{% raw %}' "$sp_file"; then
+                  sed -i '1i {% raw %}' "$sp_file"
+                  echo '{% endraw %}' >> "$sp_file"
+                  echo "  [JINJA] Wrapped: $(basename "$sp_file")"
+                  WRAPPED=$((WRAPPED + 1))
+                fi
+              done < <(find "$ORDERED_ROOT" -name "*.sql" -type f 2>/dev/null)
+
+              echo ""
+              echo "  Files wrapped: $WRAPPED"
+            displayName: "Wrap Jinja-Conflicting SQL Files"
+
+          # Detect other object types
+          - script: |
+              HAS_J7=$(find $(Build.ArtifactStagingDirectory)/prod-deploy/js7 -type f 2>/dev/null | wc -l)
+              HAS_SC=$(find $(Build.ArtifactStagingDirectory)/prod-deploy/data -type f 2>/dev/null | wc -l)
+              HAS_PB=$(find $(Build.ArtifactStagingDirectory)/prod-deploy/pbi -type f 2>/dev/null | wc -l)
+
+              echo "  JS7 files: $HAS_J7 | Data files: $HAS_SC | PBI files: $HAS_PB"
+
+              [ "$HAS_J7" -gt 0 ] && echo "##vso[task.setvariable variable=hasJS7;isOutput=true]true" || echo "##vso[task.setvariable variable=hasJS7;isOutput=true]false"
+              [ "$HAS_SC" -gt 0 ] && echo "##vso[task.setvariable variable=hasScripts;isOutput=true]true" || echo "##vso[task.setvariable variable=hasScripts;isOutput=true]false"
+              [ "$HAS_PB" -gt 0 ] && echo "##vso[task.setvariable variable=hasPowerBI;isOutput=true]true" || echo "##vso[task.setvariable variable=hasPowerBI;isOutput=true]false"
+            name: Detect
+            displayName: "Detect Object Types"
+
+          # Normalize Windows script line endings to CRLF as the LAST step before
+          # publishing. This MUST run after every step that rewrites files
+          # (Transform, Apply PROD Replacements python, etc.) because Python's
+          # text-mode open() strips \r on the Linux agent and would otherwise
+          # re-convert .bat/.cmd/.ps1 back to LF-only, which cmd.exe mis-parses.
+          - script: |
+              set -e
+              DEPLOY_DIR="$(Build.ArtifactStagingDirectory)/prod-deploy"
+              echo "--- Normalizing Windows script line endings to CRLF (pre-publish) ---"
+              CR=$(printf '\r')
+              CRLF_COUNT=0
+              while IFS= read -r winfile; do
+                [ -z "$winfile" ] && continue
+                # Strip any existing CR first, then append a real CR byte to every
+                # line. Uses a literal CR (printf) rather than the escape "\r"
+                # because not all sed builds interpret "\r" in replacement text.
+                sed -i "s/${CR}\$//" "$winfile"
+                sed -i "s/\$/${CR}/" "$winfile"
+                CR_BYTES=$(od -An -tx1 "$winfile" | tr -d ' \n' | grep -o '0d' | wc -l)
+                echo "  [CRLF] $(basename "$winfile") (CR bytes: $CR_BYTES)"
+                CRLF_COUNT=$((CRLF_COUNT + 1))
+              done <<< "$(find "$DEPLOY_DIR" -type f \( -iname '*.bat' -o -iname '*.cmd' -o -iname '*.ps1' \))"
+              echo "  Windows script files normalized to CRLF: $CRLF_COUNT"
+            displayName: "Normalize Line Endings (Pre-Publish)"
+
+          # Publish artifact
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish PROD Deploy Package"
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/prod-deploy"
+              artifactName: "prod-deploy-$(releaseNumber)"
+
+  # =============================================
+  # Stage 3: Dry Run Validation
+  # =============================================
+  - stage: DryRun
+    displayName: "Dry Run Validation"
+    dependsOn:
+      - Resolve
+      - PreparePROD
+    condition: and(succeeded('PreparePROD'), eq(dependencies.PreparePROD.outputs['DownloadAndConsolidate.Sort.hasSnowflake'], 'true'))
+    variables:
+      storiesList: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storiesList'] ]
+      releaseNumber: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+    jobs:
+      - job: ValidateDeployment
+        displayName: "Schemachange Dry Run (PROD)"
+        steps:
+          - checkout: none
+
+          - script: |
+              echo "Cleaning workspace before download..."
+              rm -rf "$(Pipeline.Workspace)/prod-deploy"
+            displayName: "Clean Previous Artifacts"
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download PROD Package"
+            inputs:
+              artifactName: "prod-deploy-$(releaseNumber)"
+              targetPath: "$(Pipeline.Workspace)/prod-deploy"
+
+          - template: templates/schemachange-deploy.yaml
+            parameters:
+              environment: "PROD"
+              dryRun: true
+              orderedRoot: "$(Pipeline.Workspace)/prod-deploy/snowflake-ordered"
+              secureFileName: "$(private_key)"
+              sfAccount: "$(sf_account)"
+              sfUser: "$(sf_username)"
+              sfRole: "$(sf_role)"
+              sfWarehouse: "$(sf_warehouse)"
+              sfDatabase: "$(sf_database)"
+              sfPassphrase: "$(sf_passphrase)"
+  # =============================================
+  # Stage 3b: PROD Approval Gate
+  # =============================================
+  - stage: ApproveDeployment
+    displayName: "Approve PROD Deployment"
+    dependsOn:
+      - Resolve
+      - PreparePROD
+      - DryRun
+    condition: |
+      and(
+        succeeded('PreparePROD'),
+        in(dependencies.DryRun.result, 'Succeeded', 'Skipped'),
+        eq(${{ parameters.dryRunOnly }}, false)
+      )
+    variables:
+      releaseNumber: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+    jobs:
+      - deployment: ApprovePROD
+        displayName: "Approve PROD Deployment"
+        environment: "PROD"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: |
+                    echo "=========================================="
+                    echo "  PROD Deployment Approved"
+                    echo "=========================================="
+                    echo "  Release: $(releaseNumber)"
+                    echo "  Approved by: $(Build.RequestedFor)"
+                    echo "=========================================="
+                  displayName: "Confirm Approval"
+
+  # =============================================
+  # Stage 4: Deploy Snowflake to PROD
+  # =============================================
+  - stage: DeploySnowflake
+    displayName: "Deploy Snowflake to PROD"
+    dependsOn:
+      - Resolve
+      - PreparePROD
+      - DryRun
+      - ApproveDeployment
+    condition: |
+      and(
+        succeeded('PreparePROD'),
+        succeeded('DryRun'),
+        succeeded('ApproveDeployment'),
+        eq(${{ parameters.dryRunOnly }}, false),
+        eq('${{ parameters.deploySnowflake }}', 'true'),
+        eq(dependencies.PreparePROD.outputs['DownloadAndConsolidate.Sort.hasSnowflake'], 'true')
+      )
+    variables:
+      storiesList: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storiesList'] ]
+      storyCount: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storyCount'] ]
+      releaseNumber: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+      hasSnowflake: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Sort.hasSnowflake'] ]
+      hasJS7: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Detect.hasJS7'] ]
+      hasScripts: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Detect.hasScripts'] ]
+      hasPowerBI: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Detect.hasPowerBI'] ]
+    jobs:
+      - job: DeployToPROD
+        displayName: "Deploy $(releaseNumber) to PROD"
+        steps:
+          - script: |
+              echo "Cleaning workspace before download..."
+              rm -rf "$(Pipeline.Workspace)/prod-deploy"
+            displayName: "Clean Previous Artifacts"
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download PROD Package"
+            inputs:
+              artifactName: "prod-deploy-$(releaseNumber)"
+              targetPath: "$(Pipeline.Workspace)/prod-deploy"
+
+          # Install Python dependencies needed for pre/post deploy checks
+          - script: |
+              pip install snowflake-connector-python cryptography --quiet
+            displayName: "Install Python Dependencies"
+
+          # Download secure file for pre/post deploy checks
+          - task: DownloadSecureFile@1
+            displayName: "Download Private Key (Pre-Deploy Check)"
+            name: preDeployKey
+            inputs:
+              secureFile: "$(private_key)"
+
+          # Record timestamp before schemachange runs
+          - script: |
+              # Use the key downloaded by preDeployKey task
+              cp "$(preDeployKey.secureFilePath)" "$(Pipeline.Workspace)/snowflake_key.p8"
+              chmod 600 "$(Pipeline.Workspace)/snowflake_key.p8"
+
+              python3 << 'PYTHON_SCRIPT'
+              import os
+              from cryptography.hazmat.primitives import serialization
+              from cryptography.hazmat.backends import default_backend
+              import snowflake.connector
+
+              account = os.environ['SF_ACCOUNT']
+              user = os.environ['SF_USER']
+              role = os.environ['SF_ROLE']
+              warehouse = os.environ['SF_WAREHOUSE']
+              database = os.environ['SF_DATABASE']
+              passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+
+              key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+              with open(key_path, 'rb') as f:
+                  p_key = serialization.load_pem_private_key(
+                      f.read(),
+                      password=passphrase if passphrase else None,
+                      backend=default_backend()
+                  )
+
+              pkb = p_key.private_bytes(
+                  encoding=serialization.Encoding.DER,
+                  format=serialization.PrivateFormat.PKCS8,
+                  encryption_algorithm=serialization.NoEncryption()
+              )
+
+              conn = snowflake.connector.connect(
+                  account=account, user=user, private_key=pkb,
+                  role=role, warehouse=warehouse, database=database
+              )
+              cursor = conn.cursor()
+              cursor.execute("SELECT CURRENT_TIMESTAMP()")
+              ts = cursor.fetchone()[0].strftime('%Y-%m-%d %H:%M:%S.%f')
+              print(f"  Pre-deploy timestamp: {ts}")
+              print(f"##vso[task.setvariable variable=preDeployTimestamp]{ts}")
+              cursor.close()
+              conn.close()
+              PYTHON_SCRIPT
+            displayName: "Record Pre-Deploy Timestamp"
+            env:
+              SF_ACCOUNT: $(sf_account)
+              SF_USER: $(sf_username)
+              SF_ROLE: $(sf_role)
+              SF_WAREHOUSE: $(sf_warehouse)
+              SF_DATABASE: $(sf_database)
+              SF_PASSPHRASE: $(sf_passphrase)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+
+          - template: templates/schemachange-deploy.yaml
+            parameters:
+              environment: "PROD"
+              dryRun: false
+              orderedRoot: "$(Pipeline.Workspace)/prod-deploy/snowflake-ordered"
+              secureFileName: "$(private_key)"
+              sfAccount: "$(sf_account)"
+              sfUser: "$(sf_username)"
+              sfRole: "$(sf_role)"
+              sfWarehouse: "$(sf_warehouse)"
+              sfDatabase: "$(sf_database)"
+              sfPassphrase: "$(sf_passphrase)"
+
+                # Check if schemachange actually deployed anything - runs even on partial failure
+          - script: |
+                    echo "--- Checking schemachange deployment result ---"
+
+                    python3 << 'PYTHON_SCRIPT'
+                    import os, glob, json
+                    from cryptography.hazmat.primitives import serialization
+                    from cryptography.hazmat.backends import default_backend
+                    import snowflake.connector
+
+                    account = os.environ['SF_ACCOUNT']
+                    user = os.environ['SF_USER']
+                    role = os.environ['SF_ROLE']
+                    warehouse = os.environ['SF_WAREHOUSE']
+                    database = os.environ['SF_DATABASE']
+                    passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+                    pre_deploy_ts = os.environ['PRE_DEPLOY_TS']
+
+                    key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+                    with open(key_path, 'rb') as f:
+                        p_key = serialization.load_pem_private_key(
+                            f.read(),
+                            password=passphrase if passphrase else None,
+                            backend=default_backend()
+                        )
+
+                    pkb = p_key.private_bytes(
+                        encoding=serialization.Encoding.DER,
+                        format=serialization.PrivateFormat.PKCS8,
+                        encryption_algorithm=serialization.NoEncryption()
+                    )
+
+                    conn = snowflake.connector.connect(
+                        account=account, user=user, private_key=pkb,
+                        role=role, warehouse=warehouse, database=database,
+                        schema='SCHEMACHANGE'
+                    )
+
+                    # Get the list of SQL files we attempted to deploy
+                    ordered_root = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'prod-deploy', 'snowflake-ordered')
+                    our_files = []
+                    for sql_file in glob.glob(os.path.join(ordered_root, '**', '*.sql'), recursive=True):
+                        our_files.append(os.path.basename(sql_file))
+
+                    if not our_files:
+                        print("  No SQL files found in deployment package")
+                        print("##vso[task.setvariable variable=actuallyDeployed]false")
+                        print("##vso[task.setvariable variable=deployedFilesList][]")
+                        print("##vso[task.setvariable variable=deploymentPartial]false")
+                    else:
+                        # Check which of our files were actually applied AFTER the pre-deploy timestamp
+                        placeholders = ','.join(['%s'] * len(our_files))
+                        cursor = conn.cursor()
+                        cursor.execute(f"""
+                            SELECT SCRIPT
+                            FROM CHANGE_HISTORY
+                            WHERE SCRIPT IN ({placeholders})
+                              AND INSTALLED_ON >= %s
+                        """, our_files + [pre_deploy_ts])
+
+                        deployed_files = [row[0] for row in cursor.fetchall()]
+                        skipped_files = [f for f in our_files if f not in deployed_files]
+
+                        # Check which files have ANY record in CHANGE_HISTORY (regardless of timestamp)
+                        cursor.execute(f"""
+                            SELECT SCRIPT
+                            FROM CHANGE_HISTORY
+                            WHERE SCRIPT IN ({placeholders})
+                        """, our_files)
+                        all_known_files = {row[0] for row in cursor.fetchall()}
+
+                        # Report results
+                        for f in our_files:
+                            if f in deployed_files:
+                                print(f"  [DEPLOYED] {f}")
+                            elif f in all_known_files:
+                                print(f"  [SKIPPED]  {f} (checksum unchanged)")
+                            else:
+                                print(f"  [MISSING]  {f} (never deployed - may have failed)")
+
+                        total = len(our_files)
+                        deployed_count = len(deployed_files)
+                        print(f"\n  Files actually deployed: {deployed_count}/{total}")
+
+                        # Determine deployment status
+                        is_partial = (deployed_count > 0 and deployed_count < total)
+
+                        if is_partial:
+                            print("  [WARN] PARTIAL DEPLOYMENT detected")
+                            print("##vso[task.logissue type=warning]Partial deployment: only {}/{} files were applied".format(deployed_count, total))
+
+                        if deployed_files:
+                            print("##vso[task.setvariable variable=actuallyDeployed]true")
+                        else:
+                            print("  [INFO] Schemachange skipped all files (checksums unchanged)")
+                            print("##vso[task.setvariable variable=actuallyDeployed]false")
+
+                        # Store the actual deployed files list for the tracker
+                        print(f"##vso[task.setvariable variable=deployedFilesList]{json.dumps(deployed_files)}")
+                        print(f"##vso[task.setvariable variable=deploymentPartial]{'true' if is_partial else 'false'}")
+
+                        cursor.close()
+                    conn.close()
+                    PYTHON_SCRIPT
+            displayName: "Check Schemachange Result"
+            condition: succeededOrFailed()
+            env:
+              SF_ACCOUNT: $(sf_account)
+              SF_USER: $(sf_username)
+              SF_ROLE: $(sf_role)
+              SF_WAREHOUSE: $(sf_warehouse)
+              SF_DATABASE: $(sf_database)
+              SF_PASSPHRASE: $(sf_passphrase)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+              PRE_DEPLOY_TS: $(preDeployTimestamp)
+
+                # Track deployment in Snowflake - only if files were actually deployed
+          - script: |
+                    if [ "$(actuallyDeployed)" != "true" ]; then
+                      echo "[SKIP] Schemachange did not deploy any new files - skipping tracker"
+                      exit 0
+                    fi
+
+                    echo "--- Recording deployment to tracking table ---"
+
+                    python3 << 'PYTHON_SCRIPT'
+                    import os
+                    import json
+                    import glob
+                    from cryptography.hazmat.primitives import serialization
+                    from cryptography.hazmat.backends import default_backend
+                    import snowflake.connector
+
+                    account = os.environ['SF_ACCOUNT']
+                    user = os.environ['SF_USER']
+                    role = os.environ['SF_ROLE']
+                    warehouse = os.environ['SF_WAREHOUSE']
+                    database = os.environ['SF_DATABASE']
+                    passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+
+                    key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+                    with open(key_path, 'rb') as f:
+                        p_key = serialization.load_pem_private_key(
+                            f.read(),
+                            password=passphrase if passphrase else None,
+                            backend=default_backend()
+                        )
+
+                    pkb = p_key.private_bytes(
+                        encoding=serialization.Encoding.DER,
+                        format=serialization.PrivateFormat.PKCS8,
+                        encryption_algorithm=serialization.NoEncryption()
+                    )
+
+                    conn = snowflake.connector.connect(
+                        account=account,
+                        user=user,
+                        private_key=pkb,
+                        role=role,
+                        warehouse=warehouse,
+                        database=database,
+                        schema='SCHEMACHANGE'
+                      )
+
+                    stories = os.environ.get('STORIES_LIST', 'UNKNOWN').replace(';', ',')
+                    release = os.environ.get('RELEASE_NUMBER', '')
+                    run_id = os.environ.get('BUILD_BUILDID', '')
+                    pipeline_name = os.environ.get('BUILD_DEFINITIONNAME', '')
+                    deployed_by = user
+                    env_name = 'PROD'
+                    is_partial = os.environ.get('DEPLOYMENT_PARTIAL', 'false')
+
+                    # Use the actual deployed files list (not all files in package)
+                    deployed_files_json = os.environ.get('DEPLOYED_FILES_LIST', '[]')
+                    files = json.loads(deployed_files_json)
+
+                    # ============================================================
+                    # Map each deployed file back to the JIRA story that owns it.
+                    # Without this, every story in the release was credited with
+                    # ALL files (e.g. 10 files against each of 3 stories).
+                    # file_owners.dat lines: OBJ_TYPE|BASENAME|STORY|PR_NUM|DEST_REL
+                    # Only snowflake rows matter here (schemachange scripts).
+                    # Basenames in the manifest are PRE-rename, so apply the same
+                    # _DEV_ -> _PROD_ / _dev_ -> _prod_ rename before matching.
+                    # ============================================================
+                    def prod_name(name):
+                        return name.replace('_DEV_', '_PROD_').replace('_dev_', '_prod_')
+                    owner_of = {}
+                    pr_of = {}
+                    manifest_path = os.path.join(
+                        os.environ['PIPELINE_WORKSPACE'], 'prod-deploy', '_manifest', 'file_owners.dat')
+                    if os.path.isfile(manifest_path):
+                        with open(manifest_path, 'r', encoding='utf-8', errors='replace') as mf:
+                            for line in mf:
+                                parts = line.rstrip('\n').split('|')
+                                if len(parts) < 5 or parts[0] != 'snowflake':
+                                    continue
+                                owner_of[prod_name(parts[1])] = parts[2]
+                                pr_of[prod_name(parts[1])] = parts[3]
+                    else:
+                        print("  [WARN] file_owners.dat not found - falling back to "
+                              "recording all files against every story")
+
+                    story_list = [s.strip() for s in stories.split(',') if s.strip()]
+
+                    files_by_story = {s: [] for s in story_list}
+                    unattributed = []
+                    for f in files:
+                        st = owner_of.get(f)
+                        if st in files_by_story:
+                            files_by_story[st].append(f)
+                        else:
+                            unattributed.append(f)
+
+                    if not owner_of:
+                        # No manifest -> preserve previous behaviour
+                        for s in story_list:
+                            files_by_story[s] = list(files)
+                        unattributed = []
+                    elif unattributed:
+                        print("  [WARN] {} deployed file(s) could not be attributed "
+                              "to a story: {}".format(len(unattributed), ', '.join(sorted(unattributed))))
+
+                    # Determine status
+                    status = 'PARTIAL' if is_partial == 'true' else 'SUCCESS'
+
+                    cursor = conn.cursor()
+                    total_tracked = 0
+                    for story in story_list:
+                        story_files = sorted(files_by_story.get(story, []))
+                        file_count = len(story_files)
+                        files_json = json.dumps(story_files)
+                        total_tracked += file_count
+                        prs = sorted({pr_of[f] for f in story_files if f in pr_of}, key=lambda x: int(x))
+                        pr_value = ','.join('PR-' + p for p in prs) if prs else 'ALL'
+                        cursor.execute("""
+                            INSERT INTO DEPLOYMENT_TRACKER
+                                (JIRA_NUMBER, PR_NUMBER, PIPELINE_RUN_ID, PIPELINE_NAME,
+                                 DEPLOYED_BY, ENVIRONMENT, RELEASE_NUMBER, FILES_DEPLOYED, FILE_COUNT, STATUS)
+                            SELECT %s, %s, %s, %s, %s, %s, %s, PARSE_JSON(%s), %s, %s
+                        """, (story, pr_value, run_id, pipeline_name, deployed_by, env_name, release, files_json, file_count, status))
+                        print(f"  [OK] Tracked: {release} | {story} | {pr_value} | {file_count} files | {env_name} | {status}")
+
+                    print(f"  Total file rows tracked: {total_tracked} (deployed files: {len(files)})")
+                    cursor.close()
+                    conn.close()
+                    PYTHON_SCRIPT
+            displayName: "Track Deployment in Snowflake"
+            condition: and(succeededOrFailed(), eq(variables['actuallyDeployed'], 'true'))
+            continueOnError: true
+            env:
+              SF_ACCOUNT: $(sf_account)
+              SF_USER: $(sf_username)
+              SF_ROLE: $(sf_role)
+              SF_WAREHOUSE: $(sf_warehouse)
+              SF_DATABASE: $(sf_database)
+              SF_PASSPHRASE: $(sf_passphrase)
+              STORIES_LIST: $(storiesList)
+              RELEASE_NUMBER: $(releaseNumber)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+              DEPLOYED_FILES_LIST: $(deployedFilesList)
+              DEPLOYMENT_PARTIAL: $(deploymentPartial)
+
+                # Summary
+          - script: |
+                    echo "=========================================="
+                    echo "  PROD Deployment Complete"
+                    echo "=========================================="
+                    echo "  Release:    $(releaseNumber)"
+                    echo "  Stories:    $(storiesList)"
+                    echo "  Count:      $(storyCount) stories"
+                    echo "  Snowflake:  $(hasSnowflake)"
+                    echo "  JS7:        $(hasJS7)"
+                    echo "  Scripts:    $(hasScripts)"
+                    echo "  PowerBI:    $(hasPowerBI)"
+                    echo "  Partial:    $(deploymentPartial)"
+                    echo "=========================================="
+            displayName: "PROD Deployment Summary"
+            condition: succeededOrFailed()
+  # =============================================
+  # Stage 5: Deploy JS7 to PROD Server
+  # =============================================
+  - stage: DeployJS7
+    displayName: "Deploy JS7"
+    dependsOn:
+      - Resolve
+      - PreparePROD
+      - DryRun
+      - ApproveDeployment
+    condition: |
+      and(
+        succeeded('PreparePROD'),
+        succeeded('ApproveDeployment'),
+        eq(${{ parameters.dryRunOnly }}, false),
+        eq(dependencies.PreparePROD.outputs['DownloadAndConsolidate.Detect.hasJS7'], 'true'),
+        eq('${{ parameters.deployJS7 }}', 'true')
+      )
+    pool: AflacWindowsAgentPool
+    variables:
+      storiesList: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storiesList'] ]
+      releaseNumber: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+    jobs:
+      - job: DeployJS7Objects
+        displayName: "Deploy JS7 to JOC (via PS Remoting)"
+        variables:
+          - group: Dart-PROD
+        steps:
+          - checkout: none
+
+          - template: templates/js7-deploy.yaml
+            parameters:
+              environment: "PROD"
+              artifactName: "prod-deploy-$(releaseNumber)"
+              js7SubPath: "js7"
+              machineName: "$(machinename)"
+              username: "$(username)"
+              password: "$(password)"
+              jocUrl: "$(js7_url)"
+              jocUser: "$(js7_username)"
+              jocPassword: "$(js7_password)"
+              controllerId: "controller"
+              destFolder: "/ACTUARIAL-IT"
+              deployCalendarsAndSchedules: ${{ parameters.deployJS7CalendarsAndSchedules }}
+
+  # =============================================
+  # Stage 6: Deploy Data Files to PROD Server
+  # =============================================
+  - stage: DeployDataFiles
+    displayName: "Deploy Data Files"
+    dependsOn:
+      - Resolve
+      - PreparePROD
+      - DryRun
+      - ApproveDeployment
+    condition: |
+      and(
+        succeeded('PreparePROD'),
+        succeeded('ApproveDeployment'),
+        eq(${{ parameters.dryRunOnly }}, false),
+        eq(dependencies.PreparePROD.outputs['DownloadAndConsolidate.Detect.hasScripts'], 'true'),
+        eq('${{ parameters.deployDataFiles }}', 'true')
+      )
+    pool: AflacWindowsAgentPool
+    variables:
+      storiesList: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storiesList'] ]
+      releaseNumber: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+    jobs:
+      - job: CopyFilesToServer
+        displayName: "Copy Data Files to Windows Server"
+        variables:
+          - group: Dart-PROD
+        steps:
+          - checkout: none
+          - template: templates/datafiles-deploy.yaml
+            parameters:
+              environment: "PROD"
+              artifactName: "prod-deploy-$(releaseNumber)"
+              dataSubPath: "data"
+              machineName: "$(machinename)"
+              username: "$(username)"
+              password: "$(password)"
+              targetSharePath: 'ACTUARIAL_STAGING\Data'
+              deployLabel: "$(releaseNumber)"
+
+  # =============================================
+  # Stage 7: Deploy Power BI Reports
+  # =============================================
+  - stage: DeployPowerBI
+    displayName: "Deploy Power BI"
+    dependsOn:
+      - Resolve
+      - PreparePROD
+      - DryRun
+      - ApproveDeployment
+    condition: |
+      and(
+        succeeded('PreparePROD'),
+        succeeded('ApproveDeployment'),
+        eq(${{ parameters.dryRunOnly }}, false),
+        eq(dependencies.PreparePROD.outputs['DownloadAndConsolidate.Detect.hasPowerBI'], 'true'),
+        eq('${{ parameters.deployPowerBIReports }}', 'true')
+      )
+    pool: AflacWindowsAgentPool
+    variables:
+      - name: storiesList
+        value: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storiesList'] ]
+      - name: releaseNumber
+        value: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+      - group: act-powerbi-prod
+      - group: act-powerbi-pipeline-prod
+    jobs:
+      - job: DeployPowerBIReports
+        displayName: "Publish + Parameterize + Refresh"
+        steps:
+          # Repo checkout is required: the template dot-sources pipelines/templates/powerbi-deploy-lib.ps1
+          - checkout: self
+            fetchDepth: 1
+
+          - template: templates/powerbi-deploy.yaml
+            parameters:
+              environment: "PROD"
+              artifactName: "prod-deploy-$(releaseNumber)"
+              powerbiSubPath: "pbi"
+              tenantId: "$(pbiTenantId)"
+              clientId: "$(pbiClientId)"
+              clientSecret: "$(PROD-LDTI-Actuarial-PowerBI)"
+              workspaceId: "$(workspaceId)"
+              serverName: "$(ServerName)"
+              warehouse: "$(Warehouse)"
+              database: "$(Database)"
+              refreshAfterPublish: true
+              deployLabel: "$(releaseNumber)"
+  # =============================================
+  # Stage 8: Merge to Prod Branch
+  # =============================================
+  # The prod branch contains the PROD-transformed versions of all deployed files.
+  # This means all env references are already converted (ACT_PROD_*, PDALDTI, etc.)
+  # so developers can compare prod branch to see exactly what's running in production.
+  - stage: MergeToProd
+    displayName: "Merge to prod Branch"
+    dependsOn:
+      - Resolve
+      - PreparePROD
+      - DeploySnowflake
+      - DeployJS7
+      - DeployDataFiles
+      - DeployPowerBI
+    condition: |
+      and(
+        not(failed('PreparePROD')),
+        eq(${{ parameters.dryRunOnly }}, false),
+        or(
+          in(dependencies.DeploySnowflake.result, 'Succeeded', 'SucceededWithIssues'),
+          in(dependencies.DeployJS7.result, 'Succeeded', 'SucceededWithIssues'),
+          in(dependencies.DeployDataFiles.result, 'Succeeded', 'SucceededWithIssues'),
+          in(dependencies.DeployPowerBI.result, 'Succeeded', 'SucceededWithIssues')
+        )
+      )
+    variables:
+      storiesList: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storiesList'] ]
+      storyCount: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.storyCount'] ]
+      releaseNumber: $[ stageDependencies.Resolve.ValidateInput.outputs['Validate.releaseNumber'] ]
+      hasSnowflake: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Sort.hasSnowflake'] ]
+      hasJS7: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Detect.hasJS7'] ]
+      hasScripts: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Detect.hasScripts'] ]
+      hasPowerBI: $[ stageDependencies.PreparePROD.DownloadAndConsolidate.outputs['Detect.hasPowerBI'] ]      # Track which deploy stages actually succeeded — only merge files from successful deploys.
+      # Include 'SucceededWithIssues' so this matches the MergeToProd stage condition
+      # (a deploy that completed with issues still ran and should have its files merged).
+      snowflakeDeploySuccess: $[ in(stageDependencies.DeploySnowflake.DeployToPROD.result, 'Succeeded', 'SucceededWithIssues') ]
+      js7DeploySuccess: $[ in(stageDependencies.DeployJS7.DeployJS7Objects.result, 'Succeeded', 'SucceededWithIssues') ]
+      dataDeploySuccess: $[ in(stageDependencies.DeployDataFiles.CopyFilesToServer.result, 'Succeeded', 'SucceededWithIssues') ]
+      pbiDeploySuccess: $[ in(stageDependencies.DeployPowerBI.DeployPowerBIReports.result, 'Succeeded', 'SucceededWithIssues') ]
+    jobs:
+      - job: MergeDeployedFiles
+        displayName: "Commit Deployed Files to prod Branch"
+        steps:
+          - checkout: self
+            persistCredentials: true
+            fetchDepth: 0
+
+          - script: |
+              echo "Cleaning workspace before download..."
+              rm -rf "$(Pipeline.Workspace)/prod-deploy"
+            displayName: "Clean Previous Artifacts"
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download PROD Package"
+            inputs:
+              artifactName: "prod-deploy-$(releaseNumber)"
+              targetPath: "$(Pipeline.Workspace)/prod-deploy"
+
+          - script: |
+              set -e
+
+              RELEASE="$(releaseNumber)"
+              STORIES="$(storiesList)"
+              STORIES_COMMA=$(echo "$STORIES" | tr ';' ',')
+              REPO_DIR="$(Build.Repository.LocalPath)"
+              DEPLOY_DIR="$(Pipeline.Workspace)/prod-deploy"
+
+              echo "=========================================="
+              echo "  Merging to prod Branch"
+              echo "=========================================="
+              echo "  Release: $RELEASE"
+              echo "  Stories: $STORIES_COMMA"
+              echo ""
+
+              cd "$REPO_DIR"
+
+              # Configure git identity
+              git config user.email "pipeline@aflac.com"
+              git config user.name "PROD Deployment Pipeline"
+
+              # persistCredentials: true handles auth via service connection
+              git fetch origin
+              # Check if prod branch exists, create if not
+              if git ls-remote --heads origin prod | grep -q prod; then
+                echo "  [OK] prod branch exists - checking out"
+                git checkout prod
+                git pull origin prod
+              else
+                echo "  [NEW] Creating prod branch (orphan - clean PROD-only history)"
+                git checkout --orphan prod
+                git rm -rf . > /dev/null 2>&1 || true
+                git commit --allow-empty -m "Initialize prod branch (PROD-transformed files only)"
+              fi
+
+              # ============================================================
+              # Copy deployed files into repo structure
+              # The files in prod-deploy are already PROD-transformed
+              # ============================================================
+              CHANGES_MADE=0
+              # Snowflake files - only merge if Snowflake deploy succeeded
+              SF_SUCCESS="$(snowflakeDeploySuccess)"
+              JS7_SUCCESS="$(js7DeploySuccess)"
+              DATA_SUCCESS="$(dataDeploySuccess)"
+              PBI_SUCCESS="$(pbiDeploySuccess)"
+              # Azure DevOps in() returns True/False; handle both cases
+              if [ "$(hasSnowflake)" = "true" ] && [ "$SF_SUCCESS" = "True" -o "$SF_SUCCESS" = "true" ]; then
+                echo ""
+                echo "--- Syncing Snowflake files (PROD-transformed) ---"
+                SNOWFLAKE_SRC="$DEPLOY_DIR/snowflake-ordered"
+                SNOWFLAKE_DEST="$REPO_DIR/snowflake"
+
+                mkdir -p "$SNOWFLAKE_DEST"
+
+                find "$SNOWFLAKE_SRC" -name "*.sql" -type f | while read -r sql_file; do
+                  BASENAME=$(basename "$sql_file")
+                  # Determine object type folder from prefix
+                  case "$BASENAME" in
+                    R__ff_*)     OBJ_TYPE="fileformats" ;;
+                    R__stage_*)  OBJ_TYPE="stages" ;;
+                    R__seq_*)    OBJ_TYPE="sequences" ;;
+                    R__table_*)  OBJ_TYPE="tables" ;;
+                    R__stream_*) OBJ_TYPE="streams" ;;
+                    R__view_*)   OBJ_TYPE="views" ;;
+                    R__fn_*)     OBJ_TYPE="functions" ;;
+                    R__sp_*)     OBJ_TYPE="storedprocs" ;;
+                    R__task_*)   OBJ_TYPE="tasks" ;;
+                    R__pipe_*)   OBJ_TYPE="pipes" ;;
+                    V[0-9]*)     OBJ_TYPE="migrations" ;;
+                    *)           OBJ_TYPE="other" ;;
+                  esac
+
+                  # Extract database and schema from filename convention:
+                  #   R__<prefix>_<database>.<schema>.<object_name>.sql
+                  # Examples:
+                  #   R__sp_act_prod_conf.agi.populate_tbl_wyn_policy.sql
+                  #     → storedprocs/act_prod_conf/agi/
+                  #   R__table_act_prod_conf.agi.tbl_wyn_policy.sql
+                  #     → tables/act_prod_conf/agi/
+                  #   R__ff_act_prod_source.tierone.ff_tab_tierone.sql
+                  #     → fileformats/act_prod_source/tierone/
+
+                  # Strip prefix to get "database.schema.objectname.sql"
+                  STRIPPED=$(echo "$BASENAME" | sed -E 's/^R__(ff|stage|seq|table|stream|view|fn|sp|task|pipe)_//')
+
+                  # Extract database (everything before first dot)
+                  DATABASE=$(echo "$STRIPPED" | cut -d'.' -f1)
+
+                  # Extract schema (second dot-separated field)
+                  SCHEMA=$(echo "$STRIPPED" | cut -d'.' -f2)
+
+                  if [ -n "$DATABASE" ] && [ -n "$SCHEMA" ] && [ "$DATABASE" != "$STRIPPED" ]; then
+                    # Has valid database.schema structure
+                    DEST_FOLDER="$SNOWFLAKE_DEST/$OBJ_TYPE/$DATABASE/$SCHEMA"
+                  elif [ "$OBJ_TYPE" = "migrations" ]; then
+                    # Versioned migrations go to flat migrations folder
+                    DEST_FOLDER="$SNOWFLAKE_DEST/$OBJ_TYPE"
+                  else
+                    # Fallback: flat folder by object type
+                    DEST_FOLDER="$SNOWFLAKE_DEST/$OBJ_TYPE"
+                  fi
+
+                  mkdir -p "$DEST_FOLDER"
+                  cp "$sql_file" "$DEST_FOLDER/$BASENAME"
+                  echo "    $BASENAME → $(echo $DEST_FOLDER | sed "s|$REPO_DIR/||")/"
+                done
+
+                CHANGES_MADE=1
+              elif [ "$(hasSnowflake)" = "true" ]; then
+                echo ""
+                echo "  [SKIP] Snowflake files NOT merged (DeploySnowflake stage did not succeed)"
+              fi
+
+              # JS7 files - only merge if JS7 deploy succeeded
+              if [ "$(hasJS7)" = "true" ] && [ "$JS7_SUCCESS" = "True" -o "$JS7_SUCCESS" = "true" ]; then
+                echo ""
+                echo "--- Syncing JS7 files ---"
+                JS7_SRC="$DEPLOY_DIR/js7"
+                JS7_DEST="$REPO_DIR/js7"
+                mkdir -p "$JS7_DEST"
+
+                # Preserve folder structure (e.g., ACTUARIAL-IT/TierOne/HA_PROCESS/...)
+                find "$JS7_SRC" -type f | while read -r f; do
+                  REL_PATH="${f#$JS7_SRC/}"
+                  DEST_DIR="$JS7_DEST/$(dirname "$REL_PATH")"
+                  mkdir -p "$DEST_DIR"
+                  cp "$f" "$DEST_DIR/$(basename "$f")"
+                  echo "    $REL_PATH"
+                done
+                CHANGES_MADE=1
+              elif [ "$(hasJS7)" = "true" ]; then
+                echo ""
+                echo "  [SKIP] JS7 files NOT merged (DeployJS7 stage did not succeed)"
+              fi
+
+              # Data/Scripts files - only merge if Data Files deploy succeeded
+              if [ "$(hasScripts)" = "true" ] && [ "$DATA_SUCCESS" = "True" -o "$DATA_SUCCESS" = "true" ]; then
+                echo ""
+                echo "--- Syncing Data/Script files ---"
+                DATA_SRC="$DEPLOY_DIR/data"
+                DATA_DEST="$REPO_DIR/data"
+                mkdir -p "$DATA_DEST"
+
+                # Preserve folder structure (e.g., TierOne/USER_DATA/...)
+                find "$DATA_SRC" -type f | while read -r f; do
+                  REL_PATH="${f#$DATA_SRC/}"
+                  DEST_DIR="$DATA_DEST/$(dirname "$REL_PATH")"
+                  mkdir -p "$DEST_DIR"
+                  cp "$f" "$DEST_DIR/$(basename "$f")"
+                  echo "    $REL_PATH"
+                done
+                CHANGES_MADE=1
+              elif [ "$(hasScripts)" = "true" ]; then
+                echo ""
+                echo "  [SKIP] Data files NOT merged (DeployDataFiles stage did not succeed)"
+              fi
+
+              # PowerBI files - only merge if Power BI deploy succeeded
+              if [ "$(hasPowerBI)" = "true" ] && [ "$PBI_SUCCESS" = "True" -o "$PBI_SUCCESS" = "true" ]; then
+                echo ""
+                echo "--- Syncing PowerBI files ---"
+                PBI_SRC="$DEPLOY_DIR/pbi"
+                PBI_DEST="$REPO_DIR/pbi"
+                mkdir -p "$PBI_DEST"
+
+                # Replace each deployed PBIP bundle wholesale so files deleted from a bundle do not linger
+                find "$PBI_SRC" -type f | sed "s|^$PBI_SRC/||" \
+                  | sed -nE 's#^(.*)\.(Report|SemanticModel)/.*$#\1#p; s#^(.*)\.pbip$#\1#p' | sort -u \
+                  | while IFS= read -r bundle_root; do
+                      [ -z "$bundle_root" ] && continue
+                      rm -rf "$PBI_DEST/${bundle_root}.pbip" "$PBI_DEST/${bundle_root}.Report" "$PBI_DEST/${bundle_root}.SemanticModel"
+                    done
+
+                find "$PBI_SRC" -type f | while read -r f; do
+                  REL_PATH="${f#$PBI_SRC/}"
+                  mkdir -p "$PBI_DEST/$(dirname "$REL_PATH")"
+                  cp "$f" "$PBI_DEST/$REL_PATH"
+                  echo "    $REL_PATH"
+                done
+                CHANGES_MADE=1
+              elif [ "$(hasPowerBI)" = "true" ]; then
+                echo ""
+                echo "  [SKIP] PowerBI files NOT merged (DeployPowerBI stage did not succeed)"
+              fi
+              # ============================================================
+              # Commit and tag
+              # ============================================================
+              echo ""
+              echo "--- Deploy stage results ---"
+              echo "  Snowflake deploy succeeded: $SF_SUCCESS"
+              echo "  JS7 deploy succeeded:       $JS7_SUCCESS"
+              echo "  Data deploy succeeded:      $DATA_SUCCESS"
+              echo "  PowerBI deploy succeeded:   $PBI_SUCCESS"
+              echo ""
+              echo "--- Committing changes ---"
+
+              git add -A
+
+              if git diff --cached --quiet; then
+                echo "  [SKIP] No changes detected (files already up to date on prod branch)"
+              else
+                COMMIT_MSG="Release ${RELEASE} (PROD-transformed)
+
+              Stories deployed:
+              $(echo "$STORIES" | tr ';' '\n' | sed 's/^/  - /')
+
+              NOTE: These files contain PROD environment values (ACT_PROD_*, PDALDTI, etc.)
+              This is the exact version deployed to production.
+
+              Pipeline Run: $(Build.BuildId)
+              Deployed by: $(Build.RequestedFor)
+              Date: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+
+                git commit -m "$COMMIT_MSG"
+
+                # Tag the release
+                TAG_NAME="release/${RELEASE}"
+                if git tag -l "$TAG_NAME" | grep -q "$TAG_NAME"; then
+                  echo "  [WARN] Tag $TAG_NAME already exists - overwriting"
+                  git tag -d "$TAG_NAME"
+                  git push origin --delete "$TAG_NAME" 2>/dev/null || true
+                fi
+
+                git tag -a "$TAG_NAME" -m "Production release ${RELEASE}
+              Stories: ${STORIES_COMMA}
+              Pipeline: $(Build.BuildId)"
+
+                # Push branch and tag
+                git push origin prod
+                git push origin "$TAG_NAME"
+
+                echo ""
+                echo "  [OK] Committed to prod branch"
+                echo "  [OK] Tagged as: $TAG_NAME"
+              fi
+
+              echo ""
+              echo "=========================================="
+              echo "  prod Branch Updated"
+              echo "=========================================="
+              echo "  Branch: prod"
+              echo "  Tag:    release/${RELEASE}"
+              echo "  Commit: $(git rev-parse --short HEAD)"
+              echo "=========================================="
+            displayName: "Merge & Tag prod Branch"       

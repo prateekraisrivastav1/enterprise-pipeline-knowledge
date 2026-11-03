@@ -1,0 +1,492 @@
+# =============================================================================
+# Power BI DEV Deploy Pipeline (test)
+# =============================================================================
+# Takes Power BI projects from the repository (pbi/recon reports/) and deploys
+# them to the DEV Power BI workspace for testing.
+#
+# SUPPORTED FORMATS:
+#   - PBIP folders (Power BI Project format, recommended)
+#     Contains model.bim (JSON) and is git-friendly
+#   - PBIX files (legacy binary format)
+#
+# WORKFLOW:
+#   1. Developer checks in PBIP folder with DEV connection (ACT_DEV_LDTIIT_WHS)
+#   2. Pipeline stages the PBIP folder
+#   3. Template transforms datasources (DEV → target environment)
+#   4. Converts PBIP to PBIX if needed
+#   5. Publishes to Power BI DEV workspace
+#   6. Updates parameters (ServerName, Warehouse, Database)
+#   7. Refreshes dataset
+#
+# Prereqs (already in place):
+#   - Variable group 'act-powerbi-dev' links Key Vault 'DEV-Actuarial-PowerBI'
+#     and exposes: DEV-LDTI-Actuarial-PowerBI (client secret)
+#   - Tenant ID / Client ID are the NON-secret app-registration IDs
+#   - DEV workspace ID is the DEV TEST workspace
+# =============================================================================
+
+trigger: none
+pr: none
+
+parameters:
+  - name: reportsPath
+    displayName: "Repo path to the reports folder"
+    type: string
+    default: "pbi/recon reports/US_IND_EXPERIENCE_STUDY_CONTROL_REPORT"
+  - name: reportNameFilter
+    displayName: "Optional report name filter (contains; * = all reports)"
+    type: string
+    default: "*"
+  - name: nameConflict
+    displayName: "On name conflict"
+    type: string
+    default: CreateOrOverwrite
+    values:
+      - CreateOrOverwrite
+      - Abort
+      - Overwrite
+      - GenerateUniqueName  
+  - name: refreshAfterPublish
+    displayName: "Refresh dataset after publish"
+    type: boolean
+    default: false
+  - name: waitForCompletion
+    displayName: "Wait for publish/refresh to finish"
+    type: boolean
+    default: true
+  - name: timeoutMinutes
+    displayName: "Timeout (minutes)"
+    type: number
+    default: 20
+  - name: maxReports
+    displayName: "Max reports to deploy (0 = all)"
+    type: number
+    default: 1
+  - name: applyConnectionBinding
+    displayName: "Apply Power BI connection binding"
+    type: boolean
+    default: true
+  - name: connectionBindingName
+    displayName: "Connection binding name"
+    type: string
+    default: "Aura-UAT"
+  - name: requireValidPbipBundle
+    displayName: "Fail if PBIP file has no valid Report/SemanticModel bundle"
+    type: boolean
+    default: true
+  - name: usePbixOnly
+    displayName: "Use PBIX only (ignore PBIP bundles)"
+    type: boolean
+    default: false
+  - name: requireConnectionBindingSuccess
+    displayName: "Fail if connection binding is not confirmed"
+    type: boolean
+    default: false
+  - name: pbiToolsExecutable
+    displayName: "Optional full path to pbi-tools executable on agent"
+    type: string
+    default: "AUTO"
+  - name: useFabricItemApiForPbip
+    displayName: "Use Fabric item API for modern PBIP (no PBIX conversion)"
+    type: boolean
+    default: true
+
+pool: AflacWindowsAgentPool   # Windows agent for the Power BI cmdlets
+
+variables:
+  # Client secret (DEV-LDTI-Actuarial-PowerBI) - Key Vault-linked
+  - group: act-powerbi-dev
+  # Non-secret config: pbiTenantId, pbiClientId, workspaceId, ServerName,
+  # Warehouse, Database
+  - group: act-powerbi-pipeline-dev
+
+stages:
+  # =============================================
+  # Stage 1: Stage reports from the repo into an artifact
+  # =============================================
+  - stage: PreparePowerBI
+    displayName: "Stage Power BI Reports from Repo"
+    jobs:
+      - job: StageReports
+        displayName: "Collect .pbip from repo"
+        steps:
+          - checkout: self
+
+          - powershell: |
+              $ErrorActionPreference = "Stop"
+              $reportsPath = Join-Path "$(Build.SourcesDirectory)" "${{ parameters.reportsPath }}"
+              $stageRoot   = "$(Build.ArtifactStagingDirectory)\dev-deploy\powerbi"
+              $artifactRoot = "$(Build.ArtifactStagingDirectory)\dev-deploy"
+              $libSource = Join-Path "$(Build.SourcesDirectory)" "pipelines\templates\powerbi-deploy-lib.ps1"
+              $legacyLibSource = Join-Path "$(Build.SourcesDirectory)" "templates\powerbi-deploy-lib.ps1"
+              $libDestDir = Join-Path $artifactRoot "templates"
+              $nameFilter  = "${{ parameters.reportNameFilter }}"
+              $requireValidPbipBundle = ("${{ parameters.requireValidPbipBundle }}" -eq "true")
+              $usePbixOnly = ("${{ parameters.usePbixOnly }}" -eq "true")
+              $stageScriptVersion = "pbip-bundle-v3"
+
+              Write-Host "==========================================" -ForegroundColor Cyan
+              Write-Host "  Staging Power BI Projects from Repo" -ForegroundColor Cyan
+              Write-Host "==========================================" -ForegroundColor Cyan
+              Write-Host "  Script version: $stageScriptVersion" -ForegroundColor DarkGray
+              Write-Host "  Source branch : $(Build.SourceBranch)" -ForegroundColor DarkGray
+              Write-Host "  Source commit : $(Build.SourceVersion)" -ForegroundColor DarkGray
+              Write-Host "  Reports path: $reportsPath" -ForegroundColor DarkGray
+                if (-not [string]::IsNullOrWhiteSpace($nameFilter) -and $nameFilter -ne "*") {
+                  Write-Host "  Name filter: *$nameFilter*" -ForegroundColor DarkGray
+                } elseif ($nameFilter -eq "*") {
+                  Write-Host "  Name filter: (all reports)" -ForegroundColor DarkGray
+                }
+
+              if (-not (Test-Path $reportsPath)) {
+                  Write-Host "##vso[task.logissue type=error]Reports path not found: $reportsPath"
+                  exit 1
+              }
+
+              New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
+
+              # Carry the deploy function library inside the artifact so stage 2 can
+              # always load it from the downloaded package.
+              if (Test-Path -LiteralPath $libSource) {
+                New-Item -ItemType Directory -Path $libDestDir -Force | Out-Null
+                Copy-Item -Path $libSource -Destination (Join-Path $libDestDir "powerbi-deploy-lib.ps1") -Force
+                Write-Host "  [STAGED] Shared library: pipelines/templates/powerbi-deploy-lib.ps1" -ForegroundColor DarkGray
+              } elseif (Test-Path -LiteralPath $legacyLibSource) {
+                New-Item -ItemType Directory -Path $libDestDir -Force | Out-Null
+                Copy-Item -Path $legacyLibSource -Destination (Join-Path $libDestDir "powerbi-deploy-lib.ps1") -Force
+                Write-Host "  [STAGED] Shared library: templates/powerbi-deploy-lib.ps1" -ForegroundColor DarkGray
+              } else {
+                Write-Host "##vso[task.logissue type=warning]No deploy function library found at '$libSource' or '$legacyLibSource'."
+              }
+
+              # Find PBIP folders (contain model.bim)
+              $pbipFolders = @(Get-ChildItem -Path $reportsPath -Directory | 
+                               Where-Object { Test-Path (Join-Path $_.FullName "model.bim") })
+
+                # Detect modern PBIP project files (Power BI Desktop Save As .pbip)
+                $modernPbipFiles = @(Get-ChildItem -Path $reportsPath -Recurse -File -Filter *.pbip)
+              
+              # Find legacy PBIX files
+              $pbixFiles = @(Get-ChildItem -Path $reportsPath -Recurse -File -Filter *.pbix)
+
+                if (-not [string]::IsNullOrWhiteSpace($nameFilter) -and $nameFilter -ne "*") {
+                  $pbipFolders = @($pbipFolders | Where-Object { $_.Name -like "*$nameFilter*" })
+                  $pbixFiles = @($pbixFiles | Where-Object { $_.BaseName -like "*$nameFilter*" })
+                  $modernPbipFiles = @($modernPbipFiles | Where-Object { $_.BaseName -like "*$nameFilter*" })
+                }
+                # If nameFilter is "*", skip filtering and deploy all reports
+
+                # Build deployable PBIP bundles from filtered files.
+                # Each bundle contains exactly: <name>.pbip + <name>.Report + <name>.SemanticModel.
+                function Resolve-PbipPartDir {
+                  param(
+                    [string]$ParentDir,
+                    [string]$BaseName,
+                    [string]$Suffix,
+                    [string]$PbipPath
+                  )
+
+                  # Try to resolve from explicit path entries inside the .pbip file first.
+                  if (-not [string]::IsNullOrWhiteSpace($PbipPath) -and (Test-Path -LiteralPath $PbipPath)) {
+                    try {
+                      $raw = Get-Content -LiteralPath $PbipPath -Raw -ErrorAction Stop
+                      $pathMatches = [regex]::Matches($raw, '"path"\s*:\s*"([^"]+)"')
+                      $jsonCandidates = @()
+
+                      foreach ($m in $pathMatches) {
+                        $rel = $m.Groups[1].Value
+                        if ($rel -match "\.$Suffix([/\\]|$)") {
+                          $candidatePath = Join-Path $ParentDir $rel
+                          if (Test-Path -LiteralPath $candidatePath) {
+                            $jsonCandidates += (Get-Item -LiteralPath $candidatePath).FullName
+                          }
+                        }
+                      }
+
+                      $jsonCandidates = @($jsonCandidates | Sort-Object -Unique)
+                      if ($jsonCandidates.Count -eq 1) {
+                        return $jsonCandidates[0]
+                      }
+                      if ($jsonCandidates.Count -gt 1) {
+                        $normalizedBase = ($BaseName -replace '[^a-zA-Z0-9]', '').ToLowerInvariant()
+                        $normalizedMatches = @(
+                          $jsonCandidates | Where-Object {
+                            $leaf = Split-Path $_ -Leaf
+                            $candidateBase = ($leaf -replace "\.$Suffix$", "")
+                            (($candidateBase -replace '[^a-zA-Z0-9]', '').ToLowerInvariant()) -eq $normalizedBase
+                          }
+                        )
+                        if ($normalizedMatches.Count -eq 1) {
+                          return $normalizedMatches[0]
+                        }
+                      }
+                    } catch {
+                      # Ignore parse failures and continue with path-based fallbacks.
+                    }
+                  }
+
+                  $exactPath = Join-Path $ParentDir "$BaseName.$Suffix"
+                  if (Test-Path -LiteralPath $exactPath) {
+                    return $exactPath
+                  }
+
+                  $candidates = @(Get-ChildItem -Path $ParentDir -Directory -Filter "*.$Suffix" -ErrorAction SilentlyContinue)
+                  if ($candidates.Count -eq 0) {
+                    $candidates = @(Get-ChildItem -Path $ParentDir -Directory -Recurse -Filter "*.$Suffix" -ErrorAction SilentlyContinue)
+                  }
+                  if ($candidates.Count -eq 1) {
+                    return $candidates[0].FullName
+                  }
+
+                  if ($candidates.Count -gt 1) {
+                    $normalizedBase = ($BaseName -replace '[^a-zA-Z0-9]', '').ToLowerInvariant()
+                    $normalizedMatches = @(
+                      $candidates | Where-Object {
+                        $candidateBase = ($_.Name -replace "\.$Suffix$", "")
+                        (($candidateBase -replace '[^a-zA-Z0-9]', '').ToLowerInvariant()) -eq $normalizedBase
+                      }
+                    )
+
+                    if ($normalizedMatches.Count -eq 1) {
+                      return $normalizedMatches[0].FullName
+                    }
+                  }
+
+                  return $null
+                }
+
+                function Resolve-PbipPartDirFallback {
+                  param(
+                    [string]$SearchRoot,
+                    [string]$BaseName,
+                    [string]$Suffix
+                  )
+
+                  if (-not (Test-Path -LiteralPath $SearchRoot)) {
+                    return $null
+                  }
+
+                  $token = if ($Suffix -eq "SemanticModel") { "SemanticModel" } else { "Report" }
+                  $candidates = @(
+                    Get-ChildItem -Path $SearchRoot -Directory -Recurse -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -match $token }
+                  )
+
+                  if ($candidates.Count -eq 1) {
+                    return $candidates[0].FullName
+                  }
+
+                  if ($candidates.Count -gt 1) {
+                    $normalizedBase = ($BaseName -replace '[^a-zA-Z0-9]', '').ToLowerInvariant()
+                    $normalizedMatches = @(
+                      $candidates | Where-Object {
+                        (($_.Name -replace '[^a-zA-Z0-9]', '').ToLowerInvariant()) -match $normalizedBase
+                      }
+                    )
+                    if ($normalizedMatches.Count -eq 1) {
+                      return $normalizedMatches[0].FullName
+                    }
+                  }
+
+                  return $null
+                }
+
+                function Resolve-SemanticModelFromReport {
+                  param(
+                    [string]$ReportDir,
+                    [string]$ReportsRoot
+                  )
+
+                  if ([string]::IsNullOrWhiteSpace($ReportDir) -or -not (Test-Path -LiteralPath $ReportDir)) {
+                    return $null
+                  }
+
+                  $reportJsonPath = Join-Path $ReportDir "report.json"
+                  if (-not (Test-Path -LiteralPath $reportJsonPath)) {
+                    return $null
+                  }
+
+                  try {
+                    $raw = Get-Content -LiteralPath $reportJsonPath -Raw -ErrorAction Stop
+                    $pathMatches = [regex]::Matches($raw, '"path"\s*:\s*"([^"]+)"')
+                    $candidates = @()
+
+                    foreach ($m in $pathMatches) {
+                      $rel = $m.Groups[1].Value
+                      if ($rel -match "SemanticModel") {
+                        $candidatePath = Join-Path $ReportDir $rel
+                        if (Test-Path -LiteralPath $candidatePath) {
+                          $candidates += (Get-Item -LiteralPath $candidatePath).FullName
+                        }
+                      }
+                    }
+
+                    $candidates = @($candidates | Sort-Object -Unique)
+                    if ($candidates.Count -eq 1) {
+                      return $candidates[0]
+                    }
+                  } catch {
+                    # Continue to fallback below.
+                  }
+
+                  # Last deterministic fallback: if exactly one SemanticModel folder
+                  # exists under the selected reports root, use it.
+                  if (-not [string]::IsNullOrWhiteSpace($ReportsRoot) -and (Test-Path -LiteralPath $ReportsRoot)) {
+                    $allSemanticModels = @(Get-ChildItem -Path $ReportsRoot -Directory -Recurse -Filter "*.SemanticModel" -ErrorAction SilentlyContinue)
+                    if ($allSemanticModels.Count -eq 1) {
+                      return $allSemanticModels[0].FullName
+                    }
+                  }
+
+                  return $null
+                }
+
+                $modernProjectBundles = @()
+                foreach ($pbip in $modernPbipFiles) {
+                  $base = $pbip.BaseName
+                  $dir  = $pbip.DirectoryName
+                  $reportDir = Resolve-PbipPartDir -ParentDir $dir -BaseName $base -Suffix "Report" -PbipPath $pbip.FullName
+                  $modelDir  = Resolve-PbipPartDir -ParentDir $dir -BaseName $base -Suffix "SemanticModel" -PbipPath $pbip.FullName
+
+                  # Fallback: search under the selected reports root when sibling/JSON path matching does not work.
+                  if ([string]::IsNullOrWhiteSpace($reportDir)) {
+                    $reportDir = Resolve-PbipPartDirFallback -SearchRoot $reportsPath -BaseName $base -Suffix "Report"
+                  }
+                  if ([string]::IsNullOrWhiteSpace($modelDir)) {
+                    $modelDir = Resolve-PbipPartDirFallback -SearchRoot $reportsPath -BaseName $base -Suffix "SemanticModel"
+                  }
+
+                  if ([string]::IsNullOrWhiteSpace($modelDir)) {
+                    $modelDir = Resolve-SemanticModelFromReport -ReportDir $reportDir -ReportsRoot $reportsPath
+                  }
+
+                  $modernProjectBundles += [pscustomobject]@{
+                    Name = $base
+                    PbipPath = $pbip.FullName
+                    ReportDir = $reportDir
+                    ModelDir = $modelDir
+                    IsValid = (-not [string]::IsNullOrWhiteSpace($reportDir)) -and (-not [string]::IsNullOrWhiteSpace($modelDir))
+                  }
+                }
+
+                if ($modernPbipFiles.Count -gt 0) {
+                  Write-Host "  [INFO] Found $($modernPbipFiles.Count) .pbip project file(s)." -ForegroundColor DarkGray
+
+                  $invalidBundles = @($modernProjectBundles | Where-Object { -not $_.IsValid })
+                  foreach ($b in $invalidBundles) {
+                    Write-Host "  [WARN] Incomplete PBIP bundle for '$($b.Name)'. Could not resolve Report/SemanticModel folders under reports root '$reportsPath'." -ForegroundColor Yellow
+                    Write-Host "         PBIP file: $($b.PbipPath)" -ForegroundColor Yellow
+                  }
+                  $modernProjectBundles = @($modernProjectBundles | Where-Object { $_.IsValid })
+
+                  if ($requireValidPbipBundle -and $modernProjectBundles.Count -eq 0) {
+                    Write-Host "##vso[task.logissue type=error]PBIP file(s) were found but no valid PBIP bundles were resolvable. Commit the companion folders for each report (typically <name>.Report and <name>.SemanticModel) in the same repo path as the .pbip, or disable requireValidPbipBundle to allow PBIX fallback."
+                    exit 1
+                  }
+
+                  # Prefer PBIP over PBIX when both exist for the same report name,
+                  # except in PBIX-only mode where PBIX must be preserved.
+                  if (-not $usePbixOnly) {
+                    $modernPbipNames = @($modernProjectBundles | ForEach-Object { $_.Name })
+                    $pbixBefore = $pbixFiles.Count
+                    $pbixFiles = @($pbixFiles | Where-Object { $modernPbipNames -notcontains $_.BaseName })
+                    $pbixSkipped = $pbixBefore - $pbixFiles.Count
+                    if ($pbixSkipped -gt 0) {
+                      Write-Host "  [INFO] Skipping $pbixSkipped duplicate .pbix file(s) because matching .pbip project(s) were found." -ForegroundColor DarkGray
+                    }
+                  }
+                }
+                else {
+                  $modernProjectBundles = @()
+                }
+
+                if ($usePbixOnly) {
+                  if ($pbipFolders.Count -gt 0) {
+                    Write-Host "  [INFO] PBIX-only mode enabled. Ignoring $($pbipFolders.Count) PBIP-classic folder(s) for this run." -ForegroundColor DarkGray
+                  }
+                  if ($modernProjectBundles.Count -gt 0) {
+                    Write-Host "  [INFO] PBIX-only mode enabled. Ignoring $($modernProjectBundles.Count) PBIP-modern bundle(s) for this run." -ForegroundColor DarkGray
+                  }
+                  $pbipFolders = @()
+                  $modernProjectBundles = @()
+                }
+              
+              # Skip PBIT templates (cannot be published)
+              $pbitFiles = @(Get-ChildItem -Path $reportsPath -Recurse -File -Filter *.pbit)
+              foreach ($t in $pbitFiles) {
+                  Write-Host "  [SKIP] .pbit cannot be published (convert to .pbip): $($t.Name)" -ForegroundColor Yellow
+              }
+
+              # Stage PBIP folders
+              foreach ($folder in $pbipFolders) {
+                  $dest = Join-Path $stageRoot $folder.Name
+                  Copy-Item -Path $folder.FullName -Destination $dest -Recurse -Force
+                  Write-Host "  [STAGED] [PBIP] $($folder.Name) (folder)" -ForegroundColor Green
+              }
+
+                # Stage modern PBIP bundles (file + matching Report/SemanticModel folders)
+                foreach ($bundle in $modernProjectBundles) {
+                  $dest = Join-Path $stageRoot $bundle.Name
+                  if (Test-Path $dest) { continue }
+                  New-Item -ItemType Directory -Path $dest -Force | Out-Null
+                  Copy-Item -Path $bundle.PbipPath -Destination (Join-Path $dest "$($bundle.Name).pbip") -Force
+                  Copy-Item -Path $bundle.ReportDir -Destination (Join-Path $dest "$($bundle.Name).Report") -Recurse -Force
+                  Copy-Item -Path $bundle.ModelDir -Destination (Join-Path $dest "$($bundle.Name).SemanticModel") -Recurse -Force
+                  Write-Host "  [STAGED] [PBIP-MODERN] $($bundle.Name) (isolated bundle)" -ForegroundColor Green
+                }
+
+              # Stage PBIX files (legacy support)
+              foreach ($file in $pbixFiles) {
+                  Copy-Item -Path $file.FullName -Destination (Join-Path $stageRoot $file.Name) -Force
+                  Write-Host "  [STAGED] [PBIX] $($file.Name)  ($([math]::Round($file.Length/1MB,2)) MB)" -ForegroundColor Green
+              }
+
+                $totalCount = $pbipFolders.Count + $modernProjectBundles.Count + $pbixFiles.Count
+              if ($totalCount -eq 0) {
+                  Write-Host "##vso[task.logissue type=warning]No .pbip folders or .pbix files found in '$reportsPath'."
+              }
+
+              Write-Host ""
+                Write-Host "  Total staged: $($pbipFolders.Count) PBIP-classic, $($modernProjectBundles.Count) PBIP-modern, $($pbixFiles.Count) PBIX" -ForegroundColor Green
+            displayName: "Stage Power BI Projects (PBIP + PBIX)"
+
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish DEV PowerBI Package"
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)\\dev-deploy"
+              artifactName: "dev-deploy-powerbi"
+
+  # =============================================
+  # Stage 2: Deploy to DEV via the reusable template
+  # =============================================
+  - stage: DeployPowerBI
+    displayName: "Deploy Power BI to DEV"
+    dependsOn: PreparePowerBI
+    condition: succeeded('PreparePowerBI')
+    jobs:
+      - job: DeployReports
+        displayName: "Publish + Parameterize + Refresh"
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - template: templates/powerbi-deploy.yaml
+            parameters:
+              environment: "DEV"
+              artifactName: "dev-deploy-powerbi"
+              powerbiSubPath: "powerbi"
+              tenantId: "$(pbiTenantId)"
+              clientId: "$(pbiClientId)"
+              clientSecret: "$(DEV-LDTI-Actuarial-PowerBI)"
+              workspaceId: "$(workspaceId)"
+              serverName: "$(ServerName)"
+              warehouse: "$(Warehouse)"
+              database: "$(Database)"
+              nameConflict: "${{ parameters.nameConflict }}"
+              refreshAfterPublish: ${{ parameters.refreshAfterPublish }}
+              waitForCompletion: ${{ parameters.waitForCompletion }}
+              timeoutMinutes: ${{ parameters.timeoutMinutes }}
+              maxReports: ${{ parameters.maxReports }}
+              deployLabel: "$(jiraNumber)-PR$(prNumber)"
+              pbiToolsExecutable: "${{ parameters.pbiToolsExecutable }}"
+              useFabricItemApiForPbip: ${{ parameters.useFabricItemApiForPbip }}

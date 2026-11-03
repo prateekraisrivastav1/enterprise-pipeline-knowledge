@@ -1,0 +1,1120 @@
+# UAT CD Pipeline - triggers automatically after each CI run
+# Deploys individual story artifacts to UAT
+
+trigger: none
+pr: none
+
+# Auto-trigger when CI pipeline completes
+resources:
+  pipelines:
+    - pipeline: CI
+      source: actuarial-it-snowflake-CI
+      trigger:
+        branches:
+          include:
+            - main
+  repositories:
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+
+# Parameters allow selecting which components to deploy on manual runs.
+# When auto-triggered from CI, all default to true (deploy everything detected).
+parameters:
+  - name: deploySnowflake
+    displayName: "Deploy Snowflake Objects"
+    type: boolean
+    default: true
+  - name: deployJS7
+    displayName: "Deploy JS7 Workflows"
+    type: boolean
+    default: true
+  - name: deployDataFiles
+    displayName: "Deploy Data Files (bin/parm/script)"
+    type: boolean
+    default: true
+  - name: deployPowerBIReports
+    displayName: "Deploy PowerBI Reports"
+    type: boolean
+    default: true
+  - name: deployJS7CalendarsAndSchedules
+    displayName: "Deploy JS7 Calendars & Schedules"
+    type: boolean
+    default: false
+  - name: combineAllPRsForStory
+    displayName: "Combine ALL PRs for this story (latest object wins)"
+    type: boolean
+    default: false
+    # When ON, every PR for the resolved story is pulled and consolidated
+    # (latest PR overwrites earlier versions of the same file), just like PROD.
+    # Use this to re-deploy objects that were skipped when an earlier PR failed
+    # (e.g. procedures skipped after a bad table) - the fix and the skipped
+    # objects land together in the correct execution order.
+    # When OFF (default, auto CI runs), only the triggering PR is deployed.
+
+pool: AflacAWSLinuxAgentPool
+
+variables:
+  - name: componentName
+    value: "actuarial-it-snowflake"
+  - group: cloudsmith-actuarial-it
+  - name: targetEnv
+    value: "UAT"
+  - group: act-snowflake-uat
+
+stages:
+  # =============================================
+  # Stage 1: Resolve CI outputs
+  # =============================================
+  - stage: Resolve
+    displayName: "Resolve CI Artifacts"
+    jobs:
+      - job: ResolveCIInfo
+        displayName: "Get Story & PR from CI"
+        steps:
+          - checkout: none
+
+          - script: |
+              # Get info from the triggering CI pipeline
+              CI_BUILD_ID="$(resources.pipeline.CI.runID)"
+              CI_BUILD_NUMBER="$(resources.pipeline.CI.runName)"
+
+              echo "Triggered by CI Build: $CI_BUILD_ID ($CI_BUILD_NUMBER)"
+
+              # Parse JIRA and PR from CI build number (format: AIST-1910_PR1449_12345)
+              JIRA_NUMBER=$(echo "$CI_BUILD_NUMBER" | grep -oP 'AIST-[0-9]+' | head -1)
+              PR_NUMBER=$(echo "$CI_BUILD_NUMBER" | grep -oP '(?<=PR)\d+' | head -1)
+
+              if [ -z "$JIRA_NUMBER" ]; then
+                JIRA_NUMBER="NO-JIRA"
+                echo "##vso[task.logissue type=warning]Could not extract JIRA from CI build name"
+              fi
+
+              echo "==============================="
+              echo "  Story:    $JIRA_NUMBER"
+              echo "  PR:       #$PR_NUMBER"
+              echo "  CI Build: $CI_BUILD_ID"
+              echo "==============================="
+
+              # Update pipeline run name so JIRA is visible in all stages
+              echo "##vso[build.updatebuildnumber]${JIRA_NUMBER}_PR${PR_NUMBER}_$(Build.BuildId)"
+
+              echo "##vso[task.setvariable variable=jiraNumber;isOutput=true]$JIRA_NUMBER"
+              echo "##vso[task.setvariable variable=prNumber;isOutput=true]$PR_NUMBER"
+              echo "##vso[task.setvariable variable=ciBuildId;isOutput=true]$CI_BUILD_ID"
+            name: Resolve
+            displayName: "Extract JIRA & PR from CI"
+
+  # =============================================
+  # Stage 2: Download, Transform & Sort for UAT
+  # =============================================
+  - stage: PrepareUAT
+    displayName: "Prepare UAT Deployment"
+    dependsOn: Resolve
+    variables:
+      jiraNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+      prNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+      # PR path segment for Cloudsmith download patterns. Resolved at COMPILE
+      # time from the combineAllPRsForStory parameter so the default (single-PR) path
+      # only downloads the triggering PR's artifacts - avoiding extra repository
+      # load, runtime and disk usage of fetching every PR on the story just to prune
+      # them later. When combineAllPRsForStory is on we broaden to PR-* so the
+      # consolidation step can see every PR and let the latest win.
+      ${{ if eq(parameters.combineAllPRsForStory, true) }}:
+        prDownloadSegment: "PR-*"
+      ${{ else }}:
+        prDownloadSegment: "PR-$(prNumber)"
+    jobs:
+      - job: DownloadAndTransform
+        displayName: "Download, Transform & Sort"
+        steps:
+          - checkout: self
+          # Cloudsmith stores one direct-file bundle per story/PR. Recreate the
+          # local after-pr.zip paths expected by the unchanged UAT logic below.
+          # The PR path segment ($(prDownloadSegment)) is compile-time resolved from
+          # combineAllPRsForStory: default = "PR-$(prNumber)" (fetch ONLY the triggering
+          # PR - minimal repository load/disk); when combining = "PR-*" (fetch every PR
+          # so the consolidation step can let the latest win). flat:false preserves the
+          # .../STORY/PR-NN/... folder structure so PRs can be told apart.
+          - script: |
+              set -euo pipefail
+              BUNDLES="$(Agent.TempDirectory)/cloudsmith-bundles"
+              DOWNLOAD_DIR="$(Build.ArtifactStagingDirectory)/downloads"
+              rm -rf "$BUNDLES" "$DOWNLOAD_DIR"
+              mkdir -p "$BUNDLES" "$DOWNLOAD_DIR"
+              python3 -m pip install --user cloudsmith-cli
+              export PATH="$HOME/.local/bin:$PATH"
+              args=(--org "$(CLOUDSMITH_ORG)" --repo "$(CLOUDSMITH_REPO)" --story "$(jiraNumber)" --output "$BUNDLES")
+              if [ "${{ parameters.combineAllPRsForStory }}" != "True" ]; then
+                args+=(--pr "$(prNumber)")
+              fi
+              args+=(--tag-environment SYST)
+              python3 pipelines/cloudsmith_bundle_download.py "${args[@]}"
+
+              find "$BUNDLES" -name manifest.json -print0 | while IFS= read -r -d '' manifest; do
+                bundle_dir=$(dirname "$manifest")
+                story=$(grep -oP '"jiraStory"\s*:\s*"\K[^"]+' "$manifest")
+                pr=$(grep -oP '"prNumber"\s*:\s*\K[0-9]+' "$manifest")
+                for mapping in 'snowflake:snowflake' 'js7:js7' 'scripts:data' 'powerbi:pbi'; do
+                  component=${mapping%%:*}; target=${mapping##*:}
+                  source="$bundle_dir/$component/after-pr"
+                  [ -d "$source" ] || continue
+                  dest="$DOWNLOAD_DIR/$target/$(componentName)/$story/PR-$pr/$component"
+                  mkdir -p "$dest"
+                  (cd "$source" && zip -qr "$dest/after-pr.zip" .)
+                done
+              done
+            displayName: "Download Cloudsmith bundles and restore UAT inputs"
+            env:
+              CLOUDSMITH_API_KEY: $(CLOUDSMITH_API_KEY)
+
+          # Select which PR(s) to deploy.
+          # - combineAllPRsForStory = false (default): only PR-$(prNumber) was
+          #   downloaded (narrow pattern), so this step is a safety net that prunes
+          #   any stray non-trigger PR folder should the pattern ever broaden.
+          # - combineAllPRsForStory = true: every PR was downloaded (PR-*); keep them
+          #   all so the unzip step can consolidate them (latest PR wins per file).
+          - script: |
+              COMBINE="${{ parameters.combineAllPRsForStory }}"
+              TRIGGER_PR="$(prNumber)"
+              DOWNLOAD_DIR="$(Build.ArtifactStagingDirectory)/downloads"
+
+              echo "=========================================="
+              echo "  Select PR Scope"
+              echo "=========================================="
+              echo "  Story:          $(jiraNumber)"
+              echo "  Triggering PR:  PR-$TRIGGER_PR"
+              echo "  Combine all PRs: $COMBINE"
+              echo ""
+
+              if [ "$COMBINE" = "True" ] || [ "$COMBINE" = "true" ]; then
+                echo "  [COMBINE MODE] Keeping ALL PRs for this story."
+                echo "  PRs found:"
+                find "$DOWNLOAD_DIR" -type d -name 'PR-*' 2>/dev/null \
+                  | grep -oP 'PR-[0-9]+' | sort -uV | sed 's/^/    - /'
+              else
+                echo "  [SINGLE-PR MODE] Keeping only PR-$TRIGGER_PR; pruning others."
+                # Remove any PR-* folder whose PR number is not the trigger PR.
+                find "$DOWNLOAD_DIR" -type d -name 'PR-*' 2>/dev/null | while read -r pr_dir; do
+                  PR_NUM=$(basename "$pr_dir" | sed 's/PR-//')
+                  if [ "$PR_NUM" != "$TRIGGER_PR" ]; then
+                    echo "    [PRUNE] $(basename "$pr_dir")"
+                    rm -rf "$pr_dir"
+                  else
+                    echo "    [KEEP]  $(basename "$pr_dir")"
+                  fi
+                done
+              fi
+            name: SelectPRScope
+            displayName: "Select PR Scope (single vs combine)"
+
+          # Check what was actually downloaded
+          - script: |
+              echo "--- Checking downloaded artifacts ---"
+              for OBJ_TYPE in snowflake js7 data pbi; do
+                ZIP=$(find $(Build.ArtifactStagingDirectory)/downloads/${OBJ_TYPE}/ -name "after-pr.zip" 2>/dev/null | head -1)
+                if [ -n "$ZIP" ] && [ -f "$ZIP" ]; then
+                  echo "  [FOUND] $OBJ_TYPE"
+                  echo "##vso[task.setvariable variable=has_${OBJ_TYPE}]true"
+                else
+                  echo "  [NONE]  $OBJ_TYPE"
+                  echo "##vso[task.setvariable variable=has_${OBJ_TYPE}]false"
+                fi
+              done
+            name: CheckArtifacts
+            displayName: "Detect Downloaded Artifacts"
+          # Unzip, transform DEV → UAT, and sort by execution order
+          - script: |
+              echo "--- Unzipping downloaded artifacts ---"
+              mkdir -p $(Build.ArtifactStagingDirectory)/uat-deploy
+
+              for OBJ_TYPE in snowflake js7 data pbi; do
+                # There may be MORE than one after-pr.zip per object type when
+                # combineAllPRsForStory is on (one per PR). Unzip them in ascending
+                # PR order (version sort) with -o so the LATEST PR overwrites earlier
+                # versions of the same file - matching PROD's "latest PR wins" rule.
+                mapfile -t ZIP_FILES < <(find $(Build.ArtifactStagingDirectory)/downloads/${OBJ_TYPE}/ -name "after-pr.zip" 2>/dev/null | sort -V)
+                if [ "${#ZIP_FILES[@]}" -gt 0 ]; then
+                  mkdir -p $(Build.ArtifactStagingDirectory)/uat-deploy/${OBJ_TYPE}
+                  for ZIP_FILE in "${ZIP_FILES[@]}"; do
+                    [ -f "$ZIP_FILE" ] || continue
+                    PR_DIR=$(echo "$ZIP_FILE" | grep -oP 'PR-[0-9]+' | head -1)
+                    echo "  [FOUND] $OBJ_TYPE ($PR_DIR)"
+                    unzip -o "$ZIP_FILE" -d $(Build.ArtifactStagingDirectory)/uat-deploy/${OBJ_TYPE}/
+                  done
+                else
+                  echo "  [SKIP]  $OBJ_TYPE (no artifact)"
+                fi
+              done
+
+              echo ""
+              echo "=========================================="
+              echo "  Transforming DEV → UAT"
+              echo "=========================================="
+
+              DEPLOY_DIR="$(Build.ArtifactStagingDirectory)/uat-deploy"
+
+              # Define binary extensions to skip
+              BINARY_EXT="pbit|pbix|xlsx|xls|zip|7z|png|jpg|gif|pdf|exe|dll"
+
+              # Find all text files (sql, txt, bat, ps1, json, xml)
+              TEXT_FILES=$(find "$DEPLOY_DIR" -type f \( -name "*.sql" -o -name "*.txt" -o -name "*.bat" -o -name "*.ps1" -o -name "*.json" -o -name "*.xml" \) | grep -vE "\.($BINARY_EXT)$")
+
+              TRANSFORM_COUNT=0
+              while IFS= read -r file; do
+                [ -z "$file" ] && continue
+                ORIGINAL_HASH=$(md5sum "$file" | awk '{print $1}')
+                # Strip a leading UTF-8 BOM (EF BB BF). Files packaged from the DEV
+                # jFrog artifact can carry a BOM that Snowflake/schemachange rejects
+                # with "syntax error line 1 at position 0 unexpected '<U+FEFF>C'".
+                # Use Perl (already a dependency below) with explicit byte codes so
+                # the strip is portable: GNU sed does NOT interpret \xEF\xBB\xBF in
+                # the search pattern, so a sed-based strip silently no-ops on many
+                # agents. $. == 1 limits the substitution to the first line only.
+                perl -i -pe 's/^\xEF\xBB\xBF// if $. == 1' "$file"
+
+                perl -i -pe '
+                  s/(?<![a-zA-Z\\%])DEV(?![a-zA-Z0-9%])/UAT/g;
+                  s/(?<![a-zA-Z\\%])dev(?![a-zA-Z0-9%])/uat/g;
+                ' "$file"
+
+                sed -i 's/DCAST/SCAST/g' "$file"
+                sed -i 's/dcast/scast/g' "$file"
+                sed -i 's/DCDTPHFAM01/SCDTPHFAM01/gi' "$file"
+                sed -i 's/actuarial-d-user/actuarial-s-user/gi' "$file"
+                sed -i 's/aflactest/AflacUAT2024/g' "$file"
+                sed -i 's/devsnowflakeacct/uatsnowflakeacct/g' "$file"
+                sed -i 's|D:\\Program Files\\7-Zip|C:\\Program Files\\7-Zip|g' "$file"
+
+                # Email transform: use JSON-safe regex for .json files (no trailing separator consumption)
+                # Full regex for non-JSON collapses email lists and trailing ;/,
+                # JSON-safe regex replaces each email individually, preserving JSON commas
+                if echo "$file" | grep -q '\.json$'; then
+                  perl -i -pe '
+                    s/Actuarial-SCASTS01\@aflac\.com/__KEEP_FROM_EMAIL__/gi;
+                    s/(?<!\\)[A-Za-z0-9._%+\-]+\@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/ldtisupportteam\@aflac.com/g;
+                    s/__KEEP_FROM_EMAIL__/Actuarial-SCASTS01\@aflac.com/g;
+                  ' "$file"
+                else
+                  perl -i -pe '
+                    s/Actuarial-SCASTS01\@aflac\.com/__KEEP_FROM_EMAIL__/gi;
+                    s/(?<!\\)[A-Za-z0-9._%+\-]+\@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(\s*[;,]\s*(?<!\\)[A-Za-z0-9._%+\-]+\@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})*(\s*[;,]\s*)?/ldtisupportteam\@aflac.com/g;
+                    s/__KEEP_FROM_EMAIL__/Actuarial-SCASTS01\@aflac.com/g;
+                  ' "$file"
+                fi
+
+                NEW_HASH=$(md5sum "$file" | awk '{print $1}')
+                if [ "$ORIGINAL_HASH" != "$NEW_HASH" ]; then
+                  echo "  [TRANSFORMED] $(basename $file)"
+                  TRANSFORM_COUNT=$((TRANSFORM_COUNT + 1))
+                fi
+              done <<< "$TEXT_FILES"
+              echo ""
+              echo "  Files transformed: $TRANSFORM_COUNT"
+
+              echo ""
+              echo "--- Renaming files ---"
+              find "$DEPLOY_DIR" -type f | sort | while read -r file; do
+                BASENAME=$(basename "$file")
+                DIR=$(dirname "$file")
+                NEW_NAME="$BASENAME"
+                NEW_NAME=$(echo "$NEW_NAME" | sed 's/_DEV_/_UAT_/g')
+                NEW_NAME=$(echo "$NEW_NAME" | sed 's/_dev_/_uat_/g')
+
+                if [ "$BASENAME" != "$NEW_NAME" ]; then
+                  if [ ! -f "$DIR/$NEW_NAME" ]; then
+                    mv "$file" "$DIR/$NEW_NAME"
+                    echo "  File renamed: $BASENAME → $NEW_NAME"
+                  else
+                    echo "  [WARN] Cannot rename $BASENAME → $NEW_NAME (target exists)"
+                  fi
+                fi
+              done
+
+              echo ""
+              echo "=========================================="
+              echo "  Transform Complete"
+              echo "=========================================="
+            name: Transform
+            displayName: "Unzip & Transform DEV → UAT"
+
+          # Sort Snowflake files by object type execution order
+          - script: |
+              DEPLOY_ROOT="$(Build.ArtifactStagingDirectory)/uat-deploy/snowflake"
+              ORDERED_ROOT="$(Build.ArtifactStagingDirectory)/uat-deploy/snowflake-ordered"
+
+              rm -rf "$ORDERED_ROOT"
+              mkdir -p "$ORDERED_ROOT"
+
+              find "$DEPLOY_ROOT" -name "*.sql" -type f 2>/dev/null > /tmp/sql_file_list.txt
+              FILE_COUNT=`wc -l < /tmp/sql_file_list.txt`
+              echo "  SQL files found in source: $FILE_COUNT"
+
+              if [ "$FILE_COUNT" -eq 0 ]; then
+                echo "[SKIP] No Snowflake SQL files to sort"
+                echo "##vso[task.setvariable variable=hasSnowflake;isOutput=true]false"
+                exit 0
+              fi
+
+              echo "--- Sorting Snowflake files by execution order ---"
+
+              get_order() {
+                local filename
+                filename=`basename "$1"`
+                case "$filename" in
+                  R__ff_*)     echo "01" ;;
+                  R__stage_*)  echo "02" ;;
+                  R__seq_*)    echo "03" ;;
+                  R__table_*)  echo "04" ;;
+                  R__mview_*)  echo "05" ;;
+                  R__stream_*) echo "06" ;;
+                  R__view_*)   echo "07" ;;
+                  R__fn_*)     echo "08" ;;
+                  R__sp_*)     echo "09" ;;
+                  R__task_*)   echo "10" ;;
+                  R__pipe_*)   echo "11" ;;
+                  V[0-9]*)     echo "12" ;;
+                  schema_*|db_*) echo "SKIP" ;;
+                  *)           echo "99" ;;
+                esac
+              }
+
+              while IFS= read -r sql_file; do
+                [ -z "$sql_file" ] && continue
+                BASENAME=`basename "$sql_file"`
+                ORDER=`get_order "$sql_file"`
+
+                if [ "$ORDER" = "SKIP" ]; then
+                  echo "  [SKIP] $BASENAME (db/schema - not deployed via pipeline)"
+                  continue
+                fi
+
+                mkdir -p "$ORDERED_ROOT/$ORDER"
+                cp "$sql_file" "$ORDERED_ROOT/$ORDER/$BASENAME"
+                echo "  [$ORDER] $BASENAME"
+
+              done < /tmp/sql_file_list.txt
+
+              find "$ORDERED_ROOT" -name "*.sql" -type f > /tmp/ordered_file_list.txt
+              TOTAL_FILES=`wc -l < /tmp/ordered_file_list.txt`
+              echo ""
+              echo "  Total files: $TOTAL_FILES"
+              echo "  Structure:"
+              sort /tmp/ordered_file_list.txt | sed 's|.*/snowflake-ordered/|  |'
+
+              if [ "$TOTAL_FILES" -gt 0 ]; then
+                echo "  >> Setting hasSnowflake=true"
+                echo "##vso[task.setvariable variable=hasSnowflake;isOutput=true]true"
+              else
+                echo "  >> Setting hasSnowflake=false"
+                echo "##vso[task.setvariable variable=hasSnowflake;isOutput=true]false"
+              fi
+
+              rm -f /tmp/sql_file_list.txt /tmp/ordered_file_list.txt
+            name: Sort
+            displayName: "Sort Snowflake by Execution Order"
+
+          # Wrap Jinja-conflicting files with {% raw %} tags
+          - script: |
+              ORDERED_ROOT="$(Build.ArtifactStagingDirectory)/uat-deploy/snowflake-ordered"
+
+              echo "--- Wrapping Jinja-conflicting SQL files ---"
+              WRAPPED=0
+
+              find "$ORDERED_ROOT" -name "*.sql" -type f 2>/dev/null | while read -r sp_file; do
+                # Check if file contains {{ but no {% raw %}
+                if grep -q '{{' "$sp_file" && ! grep -q '{% raw %}' "$sp_file"; then
+                  sed -i '1i {% raw %}' "$sp_file"
+                  echo '{% endraw %}' >> "$sp_file"
+                  echo "  [JINJA] Wrapped: $(basename $sp_file)"
+                  WRAPPED=$((WRAPPED + 1))
+                fi
+              done
+
+              echo ""
+              echo "  Files wrapped: $WRAPPED"
+            displayName: "Wrap Jinja-Conflicting SQL Files"
+
+          # Detect other object types
+          - script: |
+              HAS_J7=`find $(Build.ArtifactStagingDirectory)/uat-deploy/js7 -type f 2>/dev/null | wc -l`
+              HAS_SC=`find $(Build.ArtifactStagingDirectory)/uat-deploy/data -type f 2>/dev/null | wc -l`
+              HAS_PB=`find $(Build.ArtifactStagingDirectory)/uat-deploy/pbi -type f 2>/dev/null | wc -l`
+
+              echo "  JS7 files: $HAS_J7 | Data files: $HAS_SC | PBI files: $HAS_PB"
+
+              if [ "$HAS_J7" -gt 0 ]; then
+                echo "##vso[task.setvariable variable=hasJS7;isOutput=true]true"
+              else
+                echo "##vso[task.setvariable variable=hasJS7;isOutput=true]false"
+              fi
+
+              if [ "$HAS_SC" -gt 0 ]; then
+                echo "##vso[task.setvariable variable=hasScripts;isOutput=true]true"
+              else
+                echo "##vso[task.setvariable variable=hasScripts;isOutput=true]false"
+              fi
+
+              if [ "$HAS_PB" -gt 0 ]; then
+                echo "##vso[task.setvariable variable=hasPowerBI;isOutput=true]true"
+              else                
+                echo "##vso[task.setvariable variable=hasPowerBI;isOutput=true]false"
+              fi
+            name: Detect
+            displayName: "Detect Object Types"
+
+          # Normalize Windows script line endings to CRLF as the LAST step before
+          # publishing. This MUST run after every step that rewrites files because
+          # Python's text-mode open() strips \r on the Linux agent and would
+          # otherwise re-convert .bat/.cmd/.ps1 back to LF-only, which cmd.exe
+          # mis-parses on the Windows target.
+          - script: |
+              set -e
+              DEPLOY_DIR="$(Build.ArtifactStagingDirectory)/uat-deploy"
+              echo "--- Normalizing Windows script line endings to CRLF (pre-publish) ---"
+              CR=$(printf '\r')
+              CRLF_COUNT=0
+              while IFS= read -r winfile; do
+                [ -z "$winfile" ] && continue
+                # Strip any existing CR first, then append a real CR byte to every
+                # line. Uses a literal CR (printf) rather than the escape "\r"
+                # because not all sed builds interpret "\r" in replacement text.
+                sed -i "s/${CR}\$//" "$winfile"
+                sed -i "s/\$/${CR}/" "$winfile"
+                CR_BYTES=$(od -An -tx1 "$winfile" | tr -d ' \n' | grep -o '0d' | wc -l)
+                echo "  [CRLF] $(basename "$winfile") (CR bytes: $CR_BYTES)"
+                CRLF_COUNT=$((CRLF_COUNT + 1))
+              done <<< "$(find "$DEPLOY_DIR" -type f \( -iname '*.bat' -o -iname '*.cmd' -o -iname '*.ps1' \))"
+              echo "  Windows script files normalized to CRLF: $CRLF_COUNT"
+            displayName: "Normalize Line Endings (Pre-Publish)"
+
+          # Publish as pipeline artifact for subsequent stages
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish UAT Deploy Package"
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/uat-deploy"
+              artifactName: "uat-deploy-$(jiraNumber)"
+
+  # =============================================
+  # Stage 3: Dry Run - Validate Deployment
+  # =============================================
+  - stage: DryRun
+    displayName: "Dry Run Validation for Snowflake"
+    dependsOn:
+      - Resolve
+      - PrepareUAT
+    condition: and(succeeded('PrepareUAT'), eq(dependencies.PrepareUAT.outputs['DownloadAndTransform.Sort.hasSnowflake'], 'true'))
+    variables:
+      jiraNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+      prNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+    jobs:
+      - job: ValidateDeployment
+        displayName: "Schemachange Dry Run"
+        steps:
+          - checkout: none
+
+          - script: |
+              echo "Cleaning workspace before download..."
+              rm -rf "$(Pipeline.Workspace)/uat-deploy"
+            displayName: "Clean Previous Artifacts"
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download UAT Package"
+            inputs:
+              artifactName: "uat-deploy-$(jiraNumber)"
+              targetPath: "$(Pipeline.Workspace)/uat-deploy"
+
+          - template: templates/schemachange-deploy.yaml
+            parameters:
+              environment: "UAT"
+              dryRun: true
+              orderedRoot: "$(Pipeline.Workspace)/uat-deploy/snowflake-ordered"
+              secureFileName: "$(private_key)"
+              sfAccount: "$(sf_account)"
+              sfUser: "$(sf_username)"
+              sfRole: "$(sf_role)"
+              sfWarehouse: "$(sf_warehouse)"
+              sfDatabase: "$(sf_database)"
+              sfPassphrase: "$(sf_passphrase)"
+  # =============================================
+  # Stage 4: Approve UAT Deployment (single gate)
+  # =============================================
+  # This stage provides ONE approval gate for all deployment stages.
+  # Environment "SYST" has approval checks configured.
+  # Once approved, Snowflake/JS7/DataFiles stages run in parallel.
+  - stage: ApproveDeployment
+    displayName: "Approve UAT Deployment"
+    dependsOn:
+      - Resolve
+      - PrepareUAT
+      - DryRun
+    condition: and(succeeded('PrepareUAT'), or(ne(dependencies.PrepareUAT.outputs['DownloadAndTransform.Sort.hasSnowflake'], 'true'), succeeded('DryRun')))
+    variables:
+      jiraNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+      prNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+      hasSnowflake: $[ stageDependencies.PrepareUAT.DownloadAndTransform.outputs['Sort.hasSnowflake'] ]
+      hasJS7: $[ stageDependencies.PrepareUAT.DownloadAndTransform.outputs['Detect.hasJS7'] ]
+      hasScripts: $[ stageDependencies.PrepareUAT.DownloadAndTransform.outputs['Detect.hasScripts'] ]
+      hasPowerBI: $[ stageDependencies.PrepareUAT.DownloadAndTransform.outputs['Detect.hasPowerBI'] ]
+    jobs:
+      - deployment: ApproveUAT
+        displayName: "Approve UAT Deployment"
+        environment: "SYST"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: |
+                    echo "=========================================="
+                    echo "  UAT Deployment Approved"
+                    echo "=========================================="
+                    echo "  Story:      $(jiraNumber)"
+                    echo "  PR:         #$(prNumber)"
+                    echo "  Environment: UAT"
+                    echo "  PR scope:   ${{ parameters.combineAllPRsForStory }} (combine all PRs for story)"
+                    echo ""
+                    echo "  Components detected / selected:"
+                    echo "    Snowflake: $(hasSnowflake)  (deploy=${{ parameters.deploySnowflake }})"
+                    echo "    JS7:       $(hasJS7)  (deploy=${{ parameters.deployJS7 }})"
+                    echo "    Scripts:   $(hasScripts)  (deploy=${{ parameters.deployDataFiles }})"
+                    echo "    PowerBI:   $(hasPowerBI)  (deploy=${{ parameters.deployPowerBIReports }})"
+                    echo ""
+                    echo "  Deploying selected components in parallel..."
+                    echo "=========================================="
+                  displayName: "Deployment Summary"
+  # =============================================
+  # Stage 5: Deploy Snowflake Objects
+  # =============================================
+  - stage: DeploySnowflake
+    displayName: "Deploy Snowflake"
+    dependsOn:
+      - Resolve
+      - PrepareUAT
+      - ApproveDeployment
+    condition: and(succeeded('ApproveDeployment'), eq(dependencies.PrepareUAT.outputs['DownloadAndTransform.Sort.hasSnowflake'], 'true'), eq('${{ parameters.deploySnowflake }}', 'true'))
+    variables:
+      jiraNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+      prNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+    jobs:
+      - job: DeploySnowflakeObjects
+        displayName: "Schemachange Deploy"
+        steps:
+          - checkout: none
+
+          - script: |
+              echo "Cleaning workspace before download..."
+              rm -rf "$(Pipeline.Workspace)/uat-deploy"
+            displayName: "Clean Previous Artifacts"
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download UAT Package"
+            inputs:
+              artifactName: "uat-deploy-$(jiraNumber)"
+              targetPath: "$(Pipeline.Workspace)/uat-deploy"
+
+          - script: |
+              pip install snowflake-connector-python cryptography --quiet
+            displayName: "Install Python Dependencies"
+
+          # Record timestamp before schemachange runs
+          - script: |
+              # Setup key for pre/post deploy checks (template handles its own)
+              KEY_SOURCE=$(find $(Agent.TempDirectory) -name "*.p8" 2>/dev/null | head -1)
+              if [ -n "$KEY_SOURCE" ]; then
+                cp "$KEY_SOURCE" "$(Pipeline.Workspace)/snowflake_key.p8"
+                chmod 600 "$(Pipeline.Workspace)/snowflake_key.p8"
+              else
+                echo "##vso[task.logissue type=error]No .p8 key found in Agent.TempDirectory"
+                exit 1
+              fi
+
+              python3 << 'PYTHON_SCRIPT'
+              import os
+              from cryptography.hazmat.primitives import serialization
+              from cryptography.hazmat.backends import default_backend
+              import snowflake.connector
+
+              account = os.environ['SF_ACCOUNT']
+              user = os.environ['SF_USER']
+              role = os.environ['SF_ROLE']
+              warehouse = os.environ['SF_WAREHOUSE']
+              database = os.environ['SF_DATABASE']
+              passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+
+              key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+              with open(key_path, 'rb') as f:
+                  p_key = serialization.load_pem_private_key(
+                      f.read(),
+                      password=passphrase if passphrase else None,
+                      backend=default_backend()
+                  )
+
+              pkb = p_key.private_bytes(
+                  encoding=serialization.Encoding.DER,
+                  format=serialization.PrivateFormat.PKCS8,
+                  encryption_algorithm=serialization.NoEncryption()
+              )
+
+              conn = snowflake.connector.connect(
+                  account=account, user=user, private_key=pkb,
+                  role=role, warehouse=warehouse, database=database
+              )
+              cursor = conn.cursor()
+              cursor.execute("SELECT CURRENT_TIMESTAMP()")
+              ts = cursor.fetchone()[0].strftime('%Y-%m-%d %H:%M:%S.%f')
+              print(f"  Pre-deploy timestamp: {ts}")
+              print(f"##vso[task.setvariable variable=preDeployTimestamp]{ts}")
+              cursor.close()
+              conn.close()
+              PYTHON_SCRIPT
+            displayName: "Record Pre-Deploy Timestamp"
+            env:
+              SF_ACCOUNT: $(sf_account)
+              SF_USER: $(sf_username)
+              SF_ROLE: $(sf_role)
+              SF_WAREHOUSE: $(sf_warehouse)
+              SF_DATABASE: $(sf_database)
+              SF_PASSPHRASE: $(sf_passphrase)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+
+          - template: templates/schemachange-deploy.yaml
+            parameters:
+              environment: "UAT"
+              dryRun: false
+              orderedRoot: "$(Pipeline.Workspace)/uat-deploy/snowflake-ordered"
+              secureFileName: "$(private_key)"
+              sfAccount: "$(sf_account)"
+              sfUser: "$(sf_username)"
+              sfRole: "$(sf_role)"
+              sfWarehouse: "$(sf_warehouse)"
+              sfDatabase: "$(sf_database)"
+              sfPassphrase: "$(sf_passphrase)"
+
+          # Check if schemachange actually deployed anything
+          - script: |
+              echo "--- Checking schemachange deployment result ---"
+
+              python3 << 'PYTHON_SCRIPT'
+              import os, glob, json
+              from cryptography.hazmat.primitives import serialization
+              from cryptography.hazmat.backends import default_backend
+              import snowflake.connector
+
+              account = os.environ['SF_ACCOUNT']
+              user = os.environ['SF_USER']
+              role = os.environ['SF_ROLE']
+              warehouse = os.environ['SF_WAREHOUSE']
+              database = os.environ['SF_DATABASE']
+              passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+              pre_deploy_ts = os.environ['PRE_DEPLOY_TS']
+
+              key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+              with open(key_path, 'rb') as f:
+                  p_key = serialization.load_pem_private_key(
+                      f.read(),
+                      password=passphrase if passphrase else None,
+                      backend=default_backend()
+                  )
+
+              pkb = p_key.private_bytes(
+                  encoding=serialization.Encoding.DER,
+                  format=serialization.PrivateFormat.PKCS8,
+                  encryption_algorithm=serialization.NoEncryption()
+              )
+
+              conn = snowflake.connector.connect(
+                  account=account, user=user, private_key=pkb,
+                  role=role, warehouse=warehouse, database=database,
+                  schema='SCHEMACHANGE'
+              )
+
+              ordered_root = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'uat-deploy', 'snowflake-ordered')
+              our_files = []
+              for sql_file in glob.glob(os.path.join(ordered_root, '**', '*.sql'), recursive=True):
+                  our_files.append(os.path.basename(sql_file))
+
+              if not our_files:
+                  print("  No SQL files found in deployment package")
+                  print("##vso[task.setvariable variable=actuallyDeployed]false")
+                  print("##vso[task.setvariable variable=deployedFilesList][]")
+                  print("##vso[task.setvariable variable=deploymentPartial]false")
+              else:
+                  placeholders = ','.join(['%s'] * len(our_files))
+                  cursor = conn.cursor()
+                  cursor.execute(f"""
+                      SELECT SCRIPT
+                      FROM CHANGE_HISTORY
+                      WHERE SCRIPT IN ({placeholders})
+                        AND INSTALLED_ON >= %s
+                  """, our_files + [pre_deploy_ts])
+
+                  deployed_files = [row[0] for row in cursor.fetchall()]
+                  skipped_files = [f for f in our_files if f not in deployed_files]
+
+                  cursor.execute(f"""
+                      SELECT SCRIPT
+                      FROM CHANGE_HISTORY
+                      WHERE SCRIPT IN ({placeholders})
+                  """, our_files)
+                  all_known_files = {row[0] for row in cursor.fetchall()}
+
+                  for f in our_files:
+                      if f in deployed_files:
+                          print(f"  [DEPLOYED] {f}")
+                      elif f in all_known_files:
+                          print(f"  [SKIPPED]  {f} (checksum unchanged)")
+                      else:
+                          print(f"  [MISSING]  {f} (never deployed - may have failed)")
+
+                  total = len(our_files)
+                  deployed_count = len(deployed_files)
+                  print(f"\n  Files actually deployed: {deployed_count}/{total}")
+
+                  is_partial = (deployed_count > 0 and deployed_count < total)
+
+                  if is_partial:
+                      print("  [WARN] PARTIAL DEPLOYMENT detected")
+                      print("##vso[task.logissue type=warning]Partial deployment: only {}/{} files were applied".format(deployed_count, total))
+
+                  if deployed_files:
+                      print("##vso[task.setvariable variable=actuallyDeployed]true")
+                  else:
+                      print("  [INFO] Schemachange skipped all files (checksums unchanged)")
+                      print("##vso[task.setvariable variable=actuallyDeployed]false")
+
+                  print(f"##vso[task.setvariable variable=deployedFilesList]{json.dumps(deployed_files)}")
+                  print(f"##vso[task.setvariable variable=deploymentPartial]{'true' if is_partial else 'false'}")
+
+                  cursor.close()
+              conn.close()
+              PYTHON_SCRIPT
+            displayName: "Check Schemachange Result"
+            condition: succeededOrFailed()
+            env:
+              SF_ACCOUNT: $(sf_account)
+              SF_USER: $(sf_username)
+              SF_ROLE: $(sf_role)
+              SF_WAREHOUSE: $(sf_warehouse)
+              SF_DATABASE: $(sf_database)
+              SF_PASSPHRASE: $(sf_passphrase)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+              PRE_DEPLOY_TS: $(preDeployTimestamp)
+
+          # Track deployment in Snowflake
+          - script: |
+              if [ "$(actuallyDeployed)" != "true" ]; then
+                echo "[SKIP] Schemachange did not deploy any new files - skipping tracker"
+                exit 0
+              fi
+
+              echo "--- Recording deployment to tracking table ---"
+
+              python3 << 'PYTHON_SCRIPT'
+              import os
+              import json
+              import glob
+              from cryptography.hazmat.primitives import serialization
+              from cryptography.hazmat.backends import default_backend
+              import snowflake.connector
+
+              account = os.environ['SF_ACCOUNT']
+              user = os.environ['SF_USER']
+              role = os.environ['SF_ROLE']
+              warehouse = os.environ['SF_WAREHOUSE']
+              database = os.environ['SF_DATABASE']
+              passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+
+              key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+              with open(key_path, 'rb') as f:
+                  p_key = serialization.load_pem_private_key(
+                      f.read(),
+                      password=passphrase if passphrase else None,
+                      backend=default_backend()
+                  )
+
+              pkb = p_key.private_bytes(
+                  encoding=serialization.Encoding.DER,
+                  format=serialization.PrivateFormat.PKCS8,
+                  encryption_algorithm=serialization.NoEncryption()
+              )
+
+              conn = snowflake.connector.connect(
+                  account=account, user=user, private_key=pkb,
+                  role=role, warehouse=warehouse, database=database,
+                  schema='SCHEMACHANGE'
+              )
+
+              jira = os.environ.get('JIRA_NUMBER', 'UNKNOWN')
+              pr = os.environ.get('PR_NUMBER', '')
+              run_id = os.environ.get('BUILD_BUILDID', '')
+              pipeline_name = os.environ.get('BUILD_DEFINITIONNAME', '')
+              deployed_by = user
+              env_name = os.environ.get('TARGET_ENV', 'UAT')
+              is_partial = os.environ.get('DEPLOYMENT_PARTIAL', 'false')
+
+              deployed_files_json = os.environ.get('DEPLOYED_FILES_LIST', '[]')
+              files = json.loads(deployed_files_json)
+              files_json = json.dumps(sorted(files))
+              file_count = len(files)
+
+              status = 'PARTIAL' if is_partial == 'true' else 'SUCCESS'
+
+              cursor = conn.cursor()
+              cursor.execute("""
+                  INSERT INTO DEPLOYMENT_TRACKER
+                      (JIRA_NUMBER, PR_NUMBER, PIPELINE_RUN_ID, PIPELINE_NAME,
+                       DEPLOYED_BY, ENVIRONMENT, FILES_DEPLOYED, FILE_COUNT, STATUS)
+                  SELECT %s, %s, %s, %s, %s, %s, PARSE_JSON(%s), %s, %s
+              """, (jira, pr, run_id, pipeline_name, deployed_by, env_name, files_json, file_count, status))
+
+              print(f"  [OK] Tracked: {jira} | PR#{pr} | {file_count} files | {env_name} | {status}")
+              cursor.close()
+              conn.close()
+              PYTHON_SCRIPT
+            displayName: "Track Deployment in Snowflake"
+            condition: and(succeededOrFailed(), eq(variables['actuallyDeployed'], 'true'))
+            env:
+              SF_ACCOUNT: $(sf_account)
+              SF_USER: $(sf_username)
+              SF_ROLE: $(sf_role)
+              SF_WAREHOUSE: $(sf_warehouse)
+              SF_DATABASE: $(sf_database)
+              SF_PASSPHRASE: $(sf_passphrase)
+              JIRA_NUMBER: $(jiraNumber)
+              PR_NUMBER: $(prNumber)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+              TARGET_ENV: UAT
+              DEPLOYED_FILES_LIST: $(deployedFilesList)
+              DEPLOYMENT_PARTIAL: $(deploymentPartial)
+
+          - script: |
+              echo "=========================================="
+              echo "  Snowflake Deployment Complete"
+              echo "=========================================="
+              echo "  Story:      $(jiraNumber)"
+              echo "  PR:         #$(prNumber)"
+              echo "  Deployed:   $(actuallyDeployed)"
+              echo "  Partial:    $(deploymentPartial)"
+              echo "=========================================="
+            displayName: "Snowflake Deployment Summary"
+            condition: succeededOrFailed()
+  # =============================================
+  # Stage 6: Deploy JS7 Objects (via PS Remoting proxy)
+  # =============================================
+  # The AWS Linux agents cannot reach JS7 JOC port 4449 (firewall).
+  # Strategy: Use Windows agent → PS Remoting to SCASTS01 → call JOC API
+  # from the server itself via localhost:4449 (loopback bypasses firewall).
+  - stage: DeployJS7
+    displayName: "Deploy JS7"
+    dependsOn:
+      - Resolve
+      - PrepareUAT
+      - ApproveDeployment
+    condition: and(succeeded('ApproveDeployment'), eq(dependencies.PrepareUAT.outputs['DownloadAndTransform.Detect.hasJS7'], 'true'), eq('${{ parameters.deployJS7 }}', 'true'))
+    pool: AflacWindowsAgentPool
+    variables:
+      jiraNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+      prNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+    jobs:
+      - job: DeployJS7Objects
+        displayName: "Deploy JS7 to JOC (via PS Remoting)"
+        variables:
+          - group: Dart-UAT
+        steps:
+          - checkout: none
+
+          - template: templates/js7-deploy.yaml
+            parameters:
+              environment: "UAT"
+              artifactName: "uat-deploy-$(jiraNumber)"
+              js7SubPath: "js7"
+              machineName: "$(machinename)"
+              username: "$(username)"
+              password: "$(password)"
+              jocUrl: "$(js7_url)"
+              jocUser: "$(js7_username)"
+              jocPassword: "$(js7_password)"
+              controllerId: "controller"
+              destFolder: "/ACTUARIAL-IT"
+              deployCalendarsAndSchedules: ${{ parameters.deployJS7CalendarsAndSchedules }}
+  # =============================================
+  # Stage 7: Deploy Data Files to Windows Server
+  # =============================================
+  - stage: DeployDataFiles
+    displayName: "Deploy Data Files"
+    dependsOn:
+      - Resolve
+      - PrepareUAT
+      - ApproveDeployment
+    condition: and(succeeded('ApproveDeployment'), eq(dependencies.PrepareUAT.outputs['DownloadAndTransform.Detect.hasScripts'], 'true'), eq('${{ parameters.deployDataFiles }}', 'true'))
+    pool: AflacWindowsAgentPool
+    variables:
+      jiraNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+      prNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+    jobs:
+      - job: CopyFilesToServer
+        displayName: "Copy Data Files to Windows Server"
+        variables:
+          - group: Dart-UAT
+        steps:
+          - checkout: none
+
+          - template: templates/datafiles-deploy.yaml
+            parameters:
+              environment: "UAT"
+              artifactName: "uat-deploy-$(jiraNumber)"
+              dataSubPath: "data"
+              machineName: "$(machinename)"
+              username: "$(username)"
+              password: "$(password)"
+              targetSharePath: 'ACTUARIAL_STAGING\Data'
+              deployLabel: "$(jiraNumber)"
+
+  # =============================================
+  # Stage 8: Deploy Power BI Reports
+  # =============================================
+  - stage: DeployPowerBI
+    displayName: "Deploy Power BI"
+    dependsOn:
+      - Resolve
+      - PrepareUAT
+      - ApproveDeployment
+    condition: and(succeeded('ApproveDeployment'), eq(dependencies.PrepareUAT.outputs['DownloadAndTransform.Detect.hasPowerBI'], 'true'), eq('${{ parameters.deployPowerBIReports }}', 'true'))
+    pool: AflacWindowsAgentPool
+    variables:
+      - name: jiraNumber
+        value: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+      - name: prNumber
+        value: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+      - group: act-powerbi-qa
+      - group: act-powerbi-pipeline-uat
+    jobs:
+      - job: DeployPowerBIReports
+        displayName: "Publish + Parameterize + Refresh"
+        steps:
+          # Repo checkout is required: the template dot-sources pipelines/templates/powerbi-deploy-lib.ps1
+          - checkout: self
+            fetchDepth: 1
+
+          - template: templates/powerbi-deploy.yaml
+            parameters:
+              environment: "UAT"
+              artifactName: "uat-deploy-$(jiraNumber)"
+              powerbiSubPath: "pbi"
+              tenantId: "$(pbiTenantId)"
+              clientId: "$(pbiClientId)"
+              clientSecret: "$(QA-LDTI-Actuarial-PowerBI)"
+              workspaceId: "$(workspaceId)"
+              serverName: "$(ServerName)"
+              warehouse: "$(Warehouse)"
+              database: "$(Database)"
+              refreshAfterPublish: true
+              deployLabel: "$(jiraNumber)-PR$(prNumber)"
+
+  # =============================================
+  # Stage 9: Deployment Summary (Pipeline Level)
+  # =============================================
+  - stage: DeploymentSummary
+    displayName: "Deployment Summary"
+    dependsOn:
+      - Resolve
+      - DeploySnowflake
+      - DeployJS7
+      - DeployDataFiles
+      - DeployPowerBI
+    condition: succeededOrFailed()
+    jobs:
+      - job: PublishSummary
+        displayName: "Generate & Publish Summary"
+        variables:
+          jiraNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.jiraNumber'] ]
+          prNumber: $[ stageDependencies.Resolve.ResolveCIInfo.outputs['Resolve.prNumber'] ]
+          snowflakeResult: $[ dependencies.DeploySnowflake.result ]
+          js7Result: $[ dependencies.DeployJS7.result ]
+          dataResult: $[ dependencies.DeployDataFiles.result ]
+          pbiResult: $[ dependencies.DeployPowerBI.result ]
+        steps:
+          - checkout: none
+
+          - script: |
+              mkdir -p "$(Build.ArtifactStagingDirectory)/summary"
+              
+              SUMMARY_FILE="$(Build.ArtifactStagingDirectory)/summary/deployment-summary.md"
+              JIRA="$(jiraNumber)"
+              PR="$(prNumber)"
+              
+              # Determine stage outcomes (from env variables passed below)
+              SNOWFLAKE_STATE="$SNOWFLAKE_STATE"
+              JS7_STATE="$JS7_STATE"
+              DATA_STATE="$DATA_STATE"
+              PBI_STATE="$PBI_STATE"
+              
+              # Map to user-friendly status
+              get_status_emoji() {
+                case "$1" in
+                  Succeeded) echo "✅ Succeeded" ;;
+                  Failed) echo "❌ Failed" ;;
+                  Skipped) echo "⏭️ Skipped" ;;
+                  SucceededWithIssues) echo "⚠️ Succeeded with Issues" ;;
+                  *) echo "❓ $1" ;;
+                esac
+              }
+              
+              SNOWFLAKE_STATUS=$(get_status_emoji "$SNOWFLAKE_STATE")
+              JS7_STATUS=$(get_status_emoji "$JS7_STATE")
+              DATA_STATUS=$(get_status_emoji "$DATA_STATE")
+              PBI_STATUS=$(get_status_emoji "$PBI_STATE")
+              BUILD_URL="$(System.CollectionUri)$(System.TeamProject)/_build/results?buildId=$(Build.BuildId)"
+              TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S UTC')
+              
+              cat > "$SUMMARY_FILE" << 'SUMMARY_EOF'
+              # UAT Deployment Summary
+              
+              | Component | Status |
+              |-----------|--------|
+              SUMMARY_EOF
+              
+              echo "| Snowflake Objects | $SNOWFLAKE_STATUS |" >> "$SUMMARY_FILE"
+              echo "| JS7 Workflows | $JS7_STATUS |" >> "$SUMMARY_FILE"
+              echo "| Data Files | $DATA_STATUS |" >> "$SUMMARY_FILE"
+              echo "| Power BI Reports | $PBI_STATUS |" >> "$SUMMARY_FILE"
+              
+              cat >> "$SUMMARY_FILE" << 'SUMMARY_EOF'
+              
+              ## Deployment Details
+              
+              SUMMARY_EOF
+              
+              echo "- **Story:** $JIRA" >> "$SUMMARY_FILE"
+              echo "- **PR:** #$PR" >> "$SUMMARY_FILE"
+              echo "- **Pipeline Run:** [View in Azure DevOps]($BUILD_URL)" >> "$SUMMARY_FILE"
+              echo "- **Timestamp:** $TIMESTAMP" >> "$SUMMARY_FILE"
+              
+              cat >> "$SUMMARY_FILE" << 'SUMMARY_EOF'
+              
+              ## Next Steps
+              
+              - ✔️ Verify all deployments in each component
+              - ✔️ Check deployment logs for any warnings
+              - ✔️ Run smoke tests if applicable
+              
+              ---
+              
+              *This summary was auto-generated by the UAT CD Pipeline*
+              SUMMARY_EOF
+              
+              echo "##vso[task.uploadsummary]$SUMMARY_FILE"
+              
+              echo ""
+              echo "=========================================="
+              echo "  Deployment Summary"
+              echo "=========================================="
+              cat "$SUMMARY_FILE"
+            displayName: "Generate Deployment Summary"
+            continueOnError: true
+            env:
+              SNOWFLAKE_STATE: $(snowflakeResult)
+              JS7_STATE: $(js7Result)
+              DATA_STATE: $(dataResult)
+              PBI_STATE: $(pbiResult)

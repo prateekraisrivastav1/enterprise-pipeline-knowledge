@@ -1,0 +1,127 @@
+trigger: none
+pr: none
+
+resources:
+  pipelines:
+  - pipeline: actuarial-it-snowflake-azure-pipeline-CI
+    source: actuarial-it-snowflake-azure-pipeline-CI
+    trigger: 
+      branches:
+        - main
+      tags:
+        - v-*
+  repositories:
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+
+pool: AflacAWSLinuxAgentPool
+
+variables:
+- name: componentName
+  value: 'actuarial-it-snowflake'
+- name: asCode
+  value: '7987737'
+- name: applicationName
+  value: 'actuarial-data-warehouse-adw'
+- name: 'ciBuildName'
+  value: '$(resources.pipeline.actuarial-it-snowflake-azure-pipeline-CI.pipelineName)'
+- name: 'version'
+  value: '$(resources.pipeline.actuarial-it-snowflake-azure-pipeline-CI.runName)'
+
+# ---------------------------------------------- #
+# Only needs updated in event of PROD rollback
+# Update/override in UI when triggering rollback
+# DO NOT update in yaml here
+# ---------------------------------------------- #
+parameters:
+  - name: is_rollback
+    type: boolean
+    default: false
+    
+stages:
+  - stage: DEV
+    displayName: Deploy DEV
+    jobs:
+      - deployment: deploy_dev
+        environment: DEV
+        workspace:
+          clean: all
+        displayName: 'Deploy to DEV'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: none
+                - template: bricks/artifact-management-download.yml@goldenbricks
+                  parameters:
+                    artifactManagement:
+                      - raw:
+                          name: '$(componentName)/*/PR-*/snowflake/after-pr'
+                - task: ExtractFiles@1
+                  displayName: 'Extract zip file'
+                  inputs:
+                    archiveFilePatterns: '$(Build.ArtifactStagingDirectory)/downloaded/raw/*.zip'
+                    destinationFolder: '$(System.DefaultWorkingDirectory)/'
+                    cleanDestinationFolder: false
+                # ---------------------------------------------- #
+                # Add your deployment specific tasks here
+                # ---------------------------------------------- #
+
+  - stage: SYST
+    displayName: Deploy SYST
+    jobs:
+      - deployment: deploy_syst
+        environment: SYST
+        workspace:
+          clean: all
+        displayName: 'Deploy to SYST'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: none
+                - template: bricks/artifact-management-download.yml@goldenbricks
+                  parameters:
+                    artifactManagement:
+                      - raw:
+                          name: '$(componentName)/*/PR-*/snowflake/after-pr'
+                - task: ExtractFiles@1
+                  displayName: 'Extract zip file'
+                  inputs:
+                    archiveFilePatterns: '$(Build.ArtifactStagingDirectory)/downloaded/raw/*.zip'
+                    destinationFolder: '$(System.DefaultWorkingDirectory)/'
+                    cleanDestinationFolder: false
+
+                # ---------------------------------------------- #
+                # Add your deployment specific tasks here
+                # ---------------------------------------------- #
+
+  - stage: PROD
+    displayName: Deploy PROD
+    jobs:
+      - deployment: deploy_prod
+        environment: PROD
+        workspace:
+          clean: all
+        displayName: 'Deploy to PROD'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: none
+                - template: bricks/artifact-management-download.yml@goldenbricks
+                  parameters:
+                    artifactManagement:
+                      - raw:
+                          name: '$(componentName)/*/PR-*/snowflake/after-pr'
+                - task: ExtractFiles@1
+                  displayName: 'Extract zip file'
+                  inputs:
+                    archiveFilePatterns: '$(Build.ArtifactStagingDirectory)/downloaded/raw/*.zip'
+                    destinationFolder: '$(System.DefaultWorkingDirectory)/'
+                    cleanDestinationFolder: false
+                # ---------------------------------------------- #
+                # Add your deployment specific tasks here
+                # ---------------------------------------------- #

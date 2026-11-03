@@ -1,0 +1,582 @@
+trigger:
+  branches:
+    include:
+    - main
+  paths:
+    include:
+    - snowflake/**
+    - js7/**
+    - data/**
+    - pbi/**
+
+pr: none
+
+pool: AflacAWSLinuxAgentPool
+
+resources:
+  repositories:
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+
+variables:
+- group: cloudsmith-actuarial-it
+- name: componentName
+  value: 'actuarial-it-snowflake'
+- name: asCode
+  value: '7987737'
+- name: applicationName
+  value: 'actuarial-data-warehouse-adw'
+- name: jiraNumber
+  value: ''
+
+stages:
+# =============================================
+# Stage 1: Shared - Extract JIRA + detect changes
+# =============================================
+- stage: ExtractInfo
+  displayName: "Extract PR Info & Detect Changes"
+  jobs:
+  - job: DetectChanges
+    displayName: "Detect Changed Object Types"
+    steps:
+    - checkout: self
+      fetchDepth: 2
+
+    - script: |
+        # --- Extract JIRA / PR number (shared across all stages) ---
+        COMMIT_MESSAGE=$(git log -1 --pretty=%B)
+        echo "Commit message: $COMMIT_MESSAGE"
+
+        # Try Azure DevOps format: "Merged PR 123"
+        PR_NUMBER=$(echo "$COMMIT_MESSAGE" | grep -oP '(?<=Merged PR )\d+' | head -1)
+
+        # Fallback: GitHub format: "Merge pull request #3 from ..."
+        if [ -z "$PR_NUMBER" ]; then
+          PR_NUMBER=$(echo "$COMMIT_MESSAGE" | grep -oP '(?<=pull request #)\d+' | head -1)
+        fi
+
+        JIRA_NUMBER=$(echo "$COMMIT_MESSAGE" | grep -oP 'AIST-[0-9]+' | head -1)
+
+        # Fallback: Azure DevOps API
+        if [ -z "$JIRA_NUMBER" ] && [ -n "$PR_NUMBER" ]; then
+          PR_RESPONSE=$(curl -s \
+            -H "Authorization: Bearer $SYSTEM_ACCESSTOKEN" \
+            "$(System.CollectionUri)$(System.TeamProject)/_apis/git/repositories/$(Build.Repository.ID)/pullrequests/${PR_NUMBER}?api-version=7.0")
+          PR_TITLE=$(echo "$PR_RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('title',''))" 2>/dev/null)
+          JIRA_NUMBER=$(echo "$PR_TITLE" | grep -oP 'AIST-[0-9]+' | head -1)
+        fi
+
+        if [ -z "$JIRA_NUMBER" ]; then
+          JIRA_NUMBER="NO-JIRA"
+          echo "##vso[task.logissue type=warning]No JIRA number found"
+        fi
+
+        # --- Detect which object types changed ---
+        ALL_CHANGED=$(git diff --name-only HEAD~1 HEAD)
+
+        # Debug: show top-level folders that changed
+        echo "--- Changed top-level folders ---"
+        echo "$ALL_CHANGED" | awk -F'/' '{print $1}' | sort -u
+        echo "--- Total changed files: $TOTAL_CHANGED ---"
+
+        # Debug: check if folders exist in working directory
+        echo "--- Folder existence check ---"
+        for folder in snowflake js7 data pbi; do
+          if [ -d "$folder" ]; then
+            FILE_COUNT=$(find "$folder" -type f | wc -l)
+            echo "  ✅ $folder/ exists ($FILE_COUNT files)"
+          else
+            echo "  ❌ $folder/ NOT found in repo"
+          fi
+        done
+
+        HAS_SNOWFLAKE=$(echo "$ALL_CHANGED" | grep -c '^snowflake/' || true)
+        HAS_JS7=$(echo "$ALL_CHANGED" | grep -c '^js7/' || true)
+        HAS_SCRIPTS=$(echo "$ALL_CHANGED" | grep -c '^data/' || true)
+        HAS_POWERBI=$(echo "$ALL_CHANGED" | grep -c '^pbi/' || true)
+        HAS_SQLQUERIES=$(echo "$ALL_CHANGED" | grep -c '^sql queries/' || true)
+
+        echo "==============================="
+        echo "  Story:     $JIRA_NUMBER"
+        echo "  PR:        #$PR_NUMBER"
+        echo "  Snowflake: $HAS_SNOWFLAKE file(s)"
+        echo "  JS7:       $HAS_JS7 file(s)"
+        echo "  Data:      $HAS_SCRIPTS file(s)"
+        echo "  PowerBI:   $HAS_POWERBI file(s)"
+        echo "  SQL Queries: $HAS_SQLQUERIES file(s)"
+        echo "==============================="
+
+        echo "##vso[task.setvariable variable=jiraNumber;isOutput=true]$JIRA_NUMBER"
+        echo "##vso[task.setvariable variable=prNumber;isOutput=true]$PR_NUMBER"
+        echo "##vso[task.setvariable variable=hasSnowflake;isOutput=true]$([ $HAS_SNOWFLAKE -gt 0 ] && echo true || echo false)"
+        echo "##vso[task.setvariable variable=hasJS7;isOutput=true]$([ $HAS_JS7 -gt 0 ] && echo true || echo false)"
+        echo "##vso[task.setvariable variable=hasScripts;isOutput=true]$([ $HAS_SCRIPTS -gt 0 ] && echo true || echo false)"
+        echo "##vso[task.setvariable variable=hasPowerBI;isOutput=true]$([ $HAS_POWERBI -gt 0 ] && echo true || echo false)"
+
+        echo "##vso[build.updatebuildnumber]${JIRA_NUMBER}_PR${PR_NUMBER}_$(Build.BuildId)"
+      name: Detect
+      displayName: "Extract JIRA & Detect Changes"
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+# =============================================
+# Stage 2: Snowflake Objects (before/after)
+# =============================================
+- stage: Snowflake
+  displayName: "Snowflake Objects"
+  dependsOn: ExtractInfo
+  condition: eq(dependencies.ExtractInfo.outputs['DetectChanges.Detect.hasSnowflake'], 'true')
+  variables:
+    jiraNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.jiraNumber'] ]
+    prNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.prNumber'] ]
+  jobs:
+  - job: SnowflakePackage
+    displayName: "Package Snowflake Objects"
+    steps:
+    - checkout: self
+      fetchDepth: 2
+
+    - script: |
+        mkdir -p $(Build.ArtifactStagingDirectory)/before-pr
+        mkdir -p $(Build.ArtifactStagingDirectory)/after-pr
+
+        CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD -- snowflake/)
+        BEFORE_COUNT=0
+        AFTER_COUNT=0
+
+        echo "Snowflake changed files:"
+        echo "$CHANGED_FILES"
+
+        # Before (rollback) - only create dirs when file actually exists in previous commit
+        while IFS= read -r file; do
+          [ -z "$file" ] && continue
+          if git show HEAD~1:"$file" > /dev/null 2>&1; then
+            DIR=$(dirname "$file")
+            mkdir -p "$(Build.ArtifactStagingDirectory)/before-pr/$DIR"
+            git show HEAD~1:"$file" > "$(Build.ArtifactStagingDirectory)/before-pr/$file"
+            echo "  [BEFORE] $file"
+            BEFORE_COUNT=$((BEFORE_COUNT + 1))
+          else
+            echo "  [NEW]    $file (no previous version)"
+          fi
+        done <<< "$CHANGED_FILES"
+
+        # After (deployment)
+        while IFS= read -r file; do
+          [ -z "$file" ] && continue
+          if [ -f "$file" ]; then
+            DIR=$(dirname "$file")
+            mkdir -p "$(Build.ArtifactStagingDirectory)/after-pr/$DIR"
+            cp "$file" "$(Build.ArtifactStagingDirectory)/after-pr/$file"
+            echo "  [AFTER]  $file"
+            AFTER_COUNT=$((AFTER_COUNT + 1))
+          else
+            echo "  [DELETED] $file"
+          fi
+        done <<< "$CHANGED_FILES"
+
+        echo "Summary: $BEFORE_COUNT rollback files, $AFTER_COUNT deployment files"
+        if [ $BEFORE_COUNT -eq 0 ]; then
+          echo "##[warning]No previous versions found - before-pr.zip will be empty (all files are new)"
+        fi
+      displayName: "Extract Before/After Snowflake"
+
+    - script: |
+        for STATE in before after; do
+          DIR="$(Build.ArtifactStagingDirectory)/${STATE}-pr"
+          FILE_COUNT=$(find "$DIR" -type f 2>/dev/null | wc -l)
+          if [ "$FILE_COUNT" -eq 0 ]; then
+            echo "##[warning]No ${STATE}-PR files - adding a marker so the empty folder still publishes"
+            touch "$DIR/.empty-marker"
+          fi
+        done
+      displayName: "Guard Empty Before/After Folders"
+
+    - task: PublishPipelineArtifact@1
+      displayName: "Publish Snowflake bundle input"
+      inputs:
+        targetPath: "$(Build.ArtifactStagingDirectory)"
+        artifactName: "cloudsmith-snowflake"
+
+# =============================================
+# Stage 3: JS7 Workflow Objects
+# =============================================
+- stage: JS7
+  displayName: "JS7 Workflow Objects"
+  dependsOn: ExtractInfo
+  condition: eq(dependencies.ExtractInfo.outputs['DetectChanges.Detect.hasJS7'], 'true')
+  variables:
+    jiraNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.jiraNumber'] ]
+    prNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.prNumber'] ]
+  jobs:
+  - job: JS7Package
+    displayName: "Package JS7 Objects"
+    steps:
+    - checkout: self
+      fetchDepth: 2
+
+    - script: |
+        mkdir -p $(Build.ArtifactStagingDirectory)/before-pr
+        mkdir -p $(Build.ArtifactStagingDirectory)/after-pr
+
+        CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD -- js7/)
+        BEFORE_COUNT=0
+        AFTER_COUNT=0
+
+        echo "JS7 changed files:"
+        echo "$CHANGED_FILES"
+
+        while IFS= read -r file; do
+          [ -z "$file" ] && continue
+          if git show HEAD~1:"$file" > /dev/null 2>&1; then
+            DIR=$(dirname "$file")
+            mkdir -p "$(Build.ArtifactStagingDirectory)/before-pr/$DIR"
+            git show HEAD~1:"$file" > "$(Build.ArtifactStagingDirectory)/before-pr/$file"
+            echo "  [BEFORE] $file"
+            BEFORE_COUNT=$((BEFORE_COUNT + 1))
+          else
+            echo "  [NEW]    $file (no previous version)"
+          fi
+        done <<< "$CHANGED_FILES"
+
+        while IFS= read -r file; do
+          [ -z "$file" ] && continue
+          if [ -f "$file" ]; then
+            DIR=$(dirname "$file")
+            mkdir -p "$(Build.ArtifactStagingDirectory)/after-pr/$DIR"
+            cp "$file" "$(Build.ArtifactStagingDirectory)/after-pr/$file"
+            echo "  [AFTER]  $file"
+            AFTER_COUNT=$((AFTER_COUNT + 1))
+          else
+            echo "  [DELETED] $file"
+          fi
+        done <<< "$CHANGED_FILES"
+
+        echo "Summary: $BEFORE_COUNT rollback files, $AFTER_COUNT deployment files"
+        if [ $BEFORE_COUNT -eq 0 ]; then
+          echo "##[warning]No previous versions found - before-pr.zip will be empty"
+        fi
+      displayName: "Extract Before/After JS7"
+
+    - script: |
+        for STATE in before after; do
+          DIR="$(Build.ArtifactStagingDirectory)/${STATE}-pr"
+          FILE_COUNT=$(find "$DIR" -type f 2>/dev/null | wc -l)
+          if [ "$FILE_COUNT" -eq 0 ]; then
+            echo "##[warning]No ${STATE}-PR files - adding a marker so the empty folder still publishes"
+            touch "$DIR/.empty-marker"
+          fi
+        done
+      displayName: "Guard Empty Before/After Folders"
+
+    - task: PublishPipelineArtifact@1
+      displayName: "Publish JS7 bundle input"
+      inputs:
+        targetPath: "$(Build.ArtifactStagingDirectory)"
+        artifactName: "cloudsmith-js7"
+
+# =============================================
+# Stage 4: Batch/SQL Scripts
+# =============================================
+- stage: Scripts
+  displayName: "Batch/SQL Scripts"
+  dependsOn: ExtractInfo
+  condition: eq(dependencies.ExtractInfo.outputs['DetectChanges.Detect.hasScripts'], 'true')
+  variables:
+    jiraNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.jiraNumber'] ]
+    prNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.prNumber'] ]
+  jobs:
+  - job: ScriptsPackage
+    displayName: "Package Scripts"
+    steps:
+    - checkout: self
+      fetchDepth: 2
+
+    - script: |
+        mkdir -p $(Build.ArtifactStagingDirectory)/before-pr
+        mkdir -p $(Build.ArtifactStagingDirectory)/after-pr
+
+        CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD -- data/)
+        BEFORE_COUNT=0
+        AFTER_COUNT=0
+
+        echo "Script changed files:"
+        echo "$CHANGED_FILES"
+
+        while IFS= read -r file; do
+          [ -z "$file" ] && continue
+          if git show HEAD~1:"$file" > /dev/null 2>&1; then
+            DIR=$(dirname "$file")
+            mkdir -p "$(Build.ArtifactStagingDirectory)/before-pr/$DIR"
+            git show HEAD~1:"$file" > "$(Build.ArtifactStagingDirectory)/before-pr/$file"
+            echo "  [BEFORE] $file"
+            BEFORE_COUNT=$((BEFORE_COUNT + 1))
+          else
+            echo "  [NEW]    $file (no previous version)"
+          fi
+        done <<< "$CHANGED_FILES"
+
+        while IFS= read -r file; do
+          [ -z "$file" ] && continue
+          if [ -f "$file" ]; then
+            DIR=$(dirname "$file")
+            mkdir -p "$(Build.ArtifactStagingDirectory)/after-pr/$DIR"
+            cp "$file" "$(Build.ArtifactStagingDirectory)/after-pr/$file"
+            echo "  [AFTER]  $file"
+            AFTER_COUNT=$((AFTER_COUNT + 1))
+          else
+            echo "  [DELETED] $file"
+          fi
+        done <<< "$CHANGED_FILES"
+
+        echo "Summary: $BEFORE_COUNT rollback files, $AFTER_COUNT deployment files"
+        if [ $BEFORE_COUNT -eq 0 ]; then
+          echo "##[warning]No previous versions found - before-pr.zip will be empty (all files are new)"
+        fi
+      displayName: "Extract Before/After Scripts"
+
+    - script: |
+        for STATE in before after; do
+          DIR="$(Build.ArtifactStagingDirectory)/${STATE}-pr"
+          FILE_COUNT=$(find "$DIR" -type f 2>/dev/null | wc -l)
+          if [ "$FILE_COUNT" -eq 0 ]; then
+            echo "##[warning]No ${STATE}-PR files - adding a marker so the empty folder still publishes"
+            touch "$DIR/.empty-marker"
+          fi
+        done
+      displayName: "Guard Empty Before/After Folders"
+
+    - task: PublishPipelineArtifact@1
+      displayName: "Publish scripts bundle input"
+      inputs:
+        targetPath: "$(Build.ArtifactStagingDirectory)"
+        artifactName: "cloudsmith-scripts"
+
+# =============================================
+# Stage 5: PowerBI Objects
+# =============================================
+- stage: PowerBI
+  displayName: "PowerBI Objects"
+  dependsOn: ExtractInfo
+  condition: eq(dependencies.ExtractInfo.outputs['DetectChanges.Detect.hasPowerBI'], 'true')
+  variables:
+    jiraNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.jiraNumber'] ]
+    prNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.prNumber'] ]
+  jobs:
+  - job: PowerBIPackage
+    displayName: "Package PowerBI Objects"
+    steps:
+    - checkout: self
+      fetchDepth: 2
+
+    - script: |
+        mkdir -p $(Build.ArtifactStagingDirectory)/before-pr
+        mkdir -p $(Build.ArtifactStagingDirectory)/after-pr
+
+        CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD -- pbi/)
+        BEFORE_COUNT=0
+        AFTER_COUNT=0
+
+        echo "PowerBI changed files:"
+        echo "$CHANGED_FILES"
+
+        # A PBIP report is a three-part bundle. A report edit normally changes
+        # files beneath .Report or .SemanticModel, not the .pbip descriptor.
+        # Include the full bundle whenever any of its parts changes so the
+        # downstream deployment can discover and update the existing Fabric item.
+        mapfile -t PBIP_FILES < <(git ls-tree -r --name-only HEAD pbi | grep '\.pbip$' || true)
+        mapfile -t PREVIOUS_PBIP_FILES < <(git ls-tree -r --name-only HEAD~1 pbi | grep '\.pbip$' || true)
+        BUNDLE_ROOTS=()
+
+        for pbip in "${PBIP_FILES[@]}" "${PREVIOUS_PBIP_FILES[@]}"; do
+          [ -z "$pbip" ] && continue
+          bundle_dir=$(dirname "$pbip")
+          bundle_name=$(basename "${pbip%.pbip}")
+          if echo "$CHANGED_FILES" | grep -qE "^${bundle_dir}/${bundle_name}(\.pbip|\.Report/|\.SemanticModel/)"; then
+            BUNDLE_ROOTS+=("$bundle_dir/$bundle_name")
+          fi
+        done
+
+        mapfile -t BUNDLE_ROOTS < <(printf '%s\n' "${BUNDLE_ROOTS[@]}" | sort -u)
+        for bundle_root in "${BUNDLE_ROOTS[@]}"; do
+          echo "Packaging PBIP bundle: $bundle_root"
+          for ref_state in "before:HEAD~1" "after:HEAD"; do
+            state=${ref_state%%:*}
+            ref=${ref_state#*:}
+            while IFS= read -r file; do
+              [ -z "$file" ] && continue
+              if git show "$ref:$file" > /dev/null 2>&1; then
+                target="$(Build.ArtifactStagingDirectory)/${state}-pr/$file"
+                mkdir -p "$(dirname "$target")"
+                git show "$ref:$file" > "$target"
+                echo "  [${state^^}] $file"
+                if [ "$state" = "before" ]; then
+                  BEFORE_COUNT=$((BEFORE_COUNT + 1))
+                else
+                  AFTER_COUNT=$((AFTER_COUNT + 1))
+                fi
+              fi
+            done < <(git ls-tree -r --name-only "$ref" -- "${bundle_root}.pbip" "${bundle_root}.Report" "${bundle_root}.SemanticModel")
+          done
+        done
+
+        echo "Summary: $BEFORE_COUNT rollback files, $AFTER_COUNT deployment files"
+        if [ $BEFORE_COUNT -eq 0 ]; then
+          echo "##[warning]No previous versions found - before-pr.zip will be empty (all files are new)"
+        fi
+      displayName: "Extract Before/After PowerBI"
+
+    - script: |
+        for STATE in before after; do
+          DIR="$(Build.ArtifactStagingDirectory)/${STATE}-pr"
+          FILE_COUNT=$(find "$DIR" -type f 2>/dev/null | wc -l)
+          if [ "$FILE_COUNT" -eq 0 ]; then
+            echo "##[warning]No ${STATE}-PR files - adding a marker so the empty folder still publishes"
+            touch "$DIR/.empty-marker"
+          fi
+        done
+      displayName: "Guard Empty Before/After Folders"
+
+    - task: PublishPipelineArtifact@1
+      displayName: "Publish PowerBI bundle input"
+      inputs:
+        targetPath: "$(Build.ArtifactStagingDirectory)"
+        artifactName: "cloudsmith-powerbi"
+
+# =============================================
+# Stage 6: Assemble and publish one bundle
+# =============================================
+- stage: CloudsmithBundle
+  displayName: "Cloudsmith Story/PR Bundle"
+  dependsOn:
+  - ExtractInfo
+  - Snowflake
+  - JS7
+  - Scripts
+  - PowerBI
+  condition: succeededOrFailed()
+  variables:
+    jiraNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.jiraNumber'] ]
+    prNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.prNumber'] ]
+    hasSnowflake: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.hasSnowflake'] ]
+    hasJS7: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.hasJS7'] ]
+    hasScripts: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.hasScripts'] ]
+    hasPowerBI: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.hasPowerBI'] ]
+  jobs:
+  - job: AssembleBundle
+    displayName: "Assemble Direct-File Bundle"
+    steps:
+    - checkout: none
+    - download: current
+      artifact: cloudsmith-snowflake
+      condition: eq(variables.hasSnowflake, 'true')
+    - download: current
+      artifact: cloudsmith-js7
+      condition: eq(variables.hasJS7, 'true')
+    - download: current
+      artifact: cloudsmith-scripts
+      condition: eq(variables.hasScripts, 'true')
+    - download: current
+      artifact: cloudsmith-powerbi
+      condition: eq(variables.hasPowerBI, 'true')
+    - script: |
+        set -euo pipefail
+        BUNDLE_ROOT="$(Build.ArtifactStagingDirectory)/bundle"
+        INPUT_ROOT="$(Pipeline.Workspace)"
+        rm -rf "$BUNDLE_ROOT"
+        mkdir -p "$BUNDLE_ROOT"
+
+        add_component() {
+          local component="$1"
+          local source_dir="$2"
+          local artifact="$3"
+          for state in before-pr after-pr; do
+            local source="$INPUT_ROOT/$artifact/$state/$source_dir"
+            [ -d "$source" ] || continue
+            mkdir -p "$BUNDLE_ROOT/$component/$state"
+            cp -a "$source/." "$BUNDLE_ROOT/$component/$state/"
+          done
+        }
+
+        add_component snowflake snowflake cloudsmith-snowflake
+        add_component js7 js7 cloudsmith-js7
+        add_component scripts data cloudsmith-scripts
+        add_component powerbi pbi cloudsmith-powerbi
+
+        cat > "$BUNDLE_ROOT/manifest.json" <<EOF
+        {"jiraStory":"$(jiraNumber)","prNumber":$(prNumber),"ciBuildId":"$(Build.BuildId)","ciBuildNumber":"$(Build.BuildNumber)","commit":"$(Build.SourceVersion)","branch":"$(Build.SourceBranchName)","createdUtc":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+        EOF
+        BUNDLE_FILE="$(Build.ArtifactStagingDirectory)/actuarial-it-$(jiraNumber)-PR-$(prNumber)-build$(Build.BuildId).zip"
+        (cd "$BUNDLE_ROOT" && zip -qr "$BUNDLE_FILE" .)
+        echo "##vso[task.setvariable variable=bundleFile]$BUNDLE_FILE"
+      displayName: "Create Cloudsmith bundle"
+    - script: |
+        set -euo pipefail
+
+        # Package name/version must match cloudsmith_bundle_download.py (PACKAGE_NAME="actuarial-it", version "AIST-NNNN-PR-N").
+        : "${CLOUDSMITH_ORG:?CLOUDSMITH_ORG is not defined in the cloudsmith-actuarial-it variable group.}"
+        : "${CLOUDSMITH_REPO:?CLOUDSMITH_REPO is not defined in the cloudsmith-actuarial-it variable group.}"
+        CLOUDSMITH_TARGET="$CLOUDSMITH_ORG/$CLOUDSMITH_REPO"
+        echo "Cloudsmith target repository: $CLOUDSMITH_TARGET"
+
+        repository_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+          --header "X-Api-Key: $CLOUDSMITH_API_KEY" \
+          "https://api.cloudsmith.io/v1/repos/$CLOUDSMITH_TARGET/")
+        if [ "$repository_status" != "200" ]; then
+          echo "##vso[task.logissue type=error]Cloudsmith repository $CLOUDSMITH_TARGET is not accessible (HTTP $repository_status). Verify CLOUDSMITH_ORG, CLOUDSMITH_REPO, and token access."
+          exit 1
+        fi
+
+        python3 -m pip install --user cloudsmith-cli
+        export PATH="$HOME/.local/bin:$PATH"
+
+        package_name="actuarial-it"
+        package_version="$(jiraNumber)-PR-$(prNumber)"
+
+        echo "[UPLOAD] $package_name version $package_version"
+        cloudsmith push raw "$CLOUDSMITH_TARGET" "$(bundleFile)" \
+          --name "$package_name" \
+          --version "$package_version"
+      displayName: "Upload bundle to Cloudsmith"
+      env:
+        CLOUDSMITH_API_KEY: $(CLOUDSMITH_API_KEY)
+        CLOUDSMITH_ORG: $(CLOUDSMITH_ORG)
+        CLOUDSMITH_REPO: $(CLOUDSMITH_REPO)
+
+# =============================================
+# Stage 6: Summary (always runs)
+# =============================================
+- stage: Summary
+  displayName: "Summary"
+  dependsOn:
+  - ExtractInfo
+  - Snowflake
+  - JS7
+  - Scripts
+  - PowerBI
+  condition: always()
+  variables:
+    jiraNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.jiraNumber'] ]
+    prNumber: $[ stageDependencies.ExtractInfo.DetectChanges.outputs['Detect.prNumber'] ]
+  jobs:
+  - job: PrintSummary
+    displayName: "Print Summary"
+    steps:
+    - script: |
+        echo "=========================================="
+        echo "  Upload Summary"
+        echo "=========================================="
+        echo "  Story:      $(jiraNumber)"
+        echo "  PR:         #$(prNumber)"
+        echo ""
+        echo "  Cloudsmith Package: actuarial-it / $(jiraNumber)-PR-$(prNumber)"
+        echo "    actuarial-it.zip"
+        echo "    ├── snowflake/{before-pr,after-pr}/"
+        echo "    ├── js7/{before-pr,after-pr}/"
+        echo "    ├── scripts/{before-pr,after-pr}/"
+        echo "    ├── powerbi/{before-pr,after-pr}/"
+        echo "    └── manifest.json"
+        echo "=========================================="
+      displayName: "Print Summary"

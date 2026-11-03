@@ -1,0 +1,867 @@
+# PROD Revert Pipeline - manually triggered
+# Reverts specific Snowflake objects in PROD by redeploying their pre-change version
+#
+# HOW IT WORKS:
+#   1. You specify the JIRA story (+ optionally a specific PR number)
+#   2. Pipeline downloads ALL before-pr.zip / after-pr.zip for the story from Cloudsmith
+#   3. If PR is specified → uses that PR's before-pr.zip
+#      If PR is blank    → uses the FIRST PR's before-pr.zip (pre-story state)
+#      This is the exact inverse of the PROD pipeline (which takes the LAST after-pr.zip)
+#   4. You select which files to revert (or "ALL" for full rollback)
+#   5. Pipeline transforms before-pr files DEV → PROD (same as the deploy pipeline)
+#   6. Deploys them via schemachange — the old checksum overwrites the current version
+#   7. Updates the prod branch to reflect the reverted state
+#
+# WHY before-pr.zip?
+#   Every PR stores two artifacts in Cloudsmith:
+#     after-pr.zip  = the new version (what was deployed)
+#     before-pr.zip = the previous version (what existed before the PR)
+#   To revert = redeploy the before-pr.zip content
+#
+# PROD PIPELINE vs REVERT PIPELINE (exact inverse):
+#   PROD:   Takes LAST  PR's after-pr.zip  → deploys latest changes
+#   REVERT: Takes FIRST PR's before-pr.zip → restores pre-story state
+#
+# IMPORTANT: This only works for R__ (repeatable) scripts. V__ (versioned) migrations cannot be reverted.
+
+trigger: none
+pr: none
+
+parameters:
+  - name: jiraStory
+    displayName: "JIRA Story to Revert (e.g., AIST-1910)"
+    type: string
+  - name: prNumber
+    displayName: "PR Number (leave blank to revert entire story using first PR's before-pr.zip)"
+    type: string
+    default: " "
+  - name: revertScope
+    displayName: "Revert Scope"
+    type: string
+    default: "SELECTED"
+    values:
+      - ALL          # Revert all files from that PR's before-pr.zip
+      - SELECTED     # Revert only selected files (specify below)
+  - name: filesToRevert
+    displayName: "Files to Revert (comma-separated basenames, required if scope=SELECTED)"
+    type: string
+    default: " "
+    # e.g., R__sp_act_dev_conf.agi.populate_tbl_wyn_policy.sql,R__table_act_dev_conf.agi.tbl_wyn_policy.sql
+  - name: dryRunOnly
+    displayName: "Dry Run Only (no actual deployment)"
+    type: boolean
+    default: true
+
+pool: AflacAWSLinuxAgentPool
+
+resources:
+  repositories:
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+    ref: refs/heads/main
+
+variables:
+  - name: componentName
+    value: "actuarial-it-snowflake"
+  - group: cloudsmith-actuarial-it
+  - name: artifactRepoPath
+    value: actuarial-data-warehouse-adw-generic-prod
+  - name: targetEnv
+    value: "PROD"
+  - group: act-snowflake-prod
+
+name: "REVERT_${{ parameters.jiraStory }}_PR-${{ replace(parameters.prNumber, ' ', 'ALL') }}_$(Date:yyyyMMdd)_$(Rev:r)"
+
+stages:
+  # =============================================
+  # Stage 1: Download & Identify
+  # =============================================
+  - stage: Identify
+    displayName: "Download before-pr & Identify Files"
+    jobs:
+      - job: DownloadAndCompare
+        displayName: "Download Artifacts & Select Files"
+        steps:
+          - checkout: none
+
+          # Download Cloudsmith bundles for the story and restore the before/after
+          # ZIP paths expected by the unchanged revert selection logic.
+          - script: |
+              set -euo pipefail
+              BUNDLES="$(Agent.TempDirectory)/cloudsmith-bundles"
+              DOWNLOAD_DIR="$(Build.ArtifactStagingDirectory)/downloads"
+              rm -rf "$BUNDLES" "$DOWNLOAD_DIR"
+              mkdir -p "$BUNDLES" "$DOWNLOAD_DIR/before" "$DOWNLOAD_DIR/after"
+              python3 -m pip install --user cloudsmith-cli
+              export PATH="$HOME/.local/bin:$PATH"
+              python3 pipelines/cloudsmith_bundle_download.py \
+                --org "$(CLOUDSMITH_ORG)" \
+                --repo "$(CLOUDSMITH_REPO)" \
+                --story "${{ parameters.jiraStory }}" \
+                --tag-environment PROD \
+                --output "$BUNDLES"
+
+              find "$BUNDLES" -name manifest.json -print0 | while IFS= read -r -d '' manifest; do
+                bundle_dir=$(dirname "$manifest")
+                pr=$(grep -oP '"prNumber"\s*:\s*\K[0-9]+' "$manifest")
+                for state in before-pr after-pr; do
+                  source="$bundle_dir/snowflake/$state"
+                  [ -d "$source" ] || continue
+                  group=$([ "$state" = before-pr ] && echo before || echo after)
+                  dest="$DOWNLOAD_DIR/$group/$(componentName)/${{ parameters.jiraStory }}/PR-$pr/snowflake"
+                  mkdir -p "$dest"
+                  (cd "$source" && zip -qr "$dest/$state.zip" .)
+                done
+              done
+            displayName: "Download Cloudsmith bundles and restore revert inputs"
+            env:
+              CLOUDSMITH_API_KEY: $(CLOUDSMITH_API_KEY)
+
+          - script: |
+              set -e
+
+              STORY="${{ parameters.jiraStory }}"
+              PR_RAW="${{ parameters.prNumber }}"
+              SCOPE="${{ parameters.revertScope }}"
+              FILES_RAW="${{ parameters.filesToRevert }}"
+
+              # Trim whitespace - blank means "ALL PRs"
+              PR=$(echo "$PR_RAW" | xargs)
+
+              echo "=========================================="
+              echo "  PROD Revert - Identify Phase"
+              echo "=========================================="
+              echo "  Story:  $STORY"
+              if [ -z "$PR" ]; then
+                echo "  PR:     ALL (revert entire story to pre-change state)"
+              else
+                echo "  PR:     PR-$PR (specific PR)"
+              fi
+              echo "  Scope:  $SCOPE"
+              echo ""
+
+              # Validate JIRA format
+              if ! echo "$STORY" | grep -qP '^AIST-[0-9]+$'; then
+                echo "##[error]Invalid JIRA format: $STORY (expected AIST-NNNN)"
+                exit 1
+              fi
+
+              DOWNLOAD_DIR="$(Build.ArtifactStagingDirectory)/downloads"
+              REVERT_DIR="$(Build.ArtifactStagingDirectory)/revert-deploy"
+
+              # ============================================================
+              # Locate before-pr.zip and after-pr.zip
+              # Strategy:
+              #   - PROD pipeline deploys the LATEST after-pr.zip (last PR wins)
+              #   - Revert pipeline deploys the FIRST before-pr.zip (pre-story state)
+              #   - This is the exact inverse of the PROD pipeline
+              #
+              # If PR is specified → use that specific PR's before-pr.zip
+              # If PR is blank    → use the FIRST PR's before-pr.zip
+              #                      (state before the story touched anything)
+              # ============================================================
+
+              # Find all before-pr.zip files, sorted by PR number (version sort)
+              BEFORE_ZIPS=$(find "$DOWNLOAD_DIR/before" -name "before-pr.zip" 2>/dev/null | sort -V)
+              AFTER_ZIPS=$(find "$DOWNLOAD_DIR/after" -name "after-pr.zip" 2>/dev/null | sort -V)
+
+              if [ -z "$BEFORE_ZIPS" ]; then
+                echo "##[error]No before-pr.zip found for $STORY"
+                echo "  Searched: $(artifactRepoPath)/$(componentName)/$STORY/PR-*/snowflake/before-pr.zip"
+                exit 1
+              fi
+
+              # List all available PRs
+              echo "  Available PRs in Cloudsmith:"
+              echo "$BEFORE_ZIPS" | while read -r z; do
+                PR_FOUND=$(echo "$z" | grep -oP 'PR-[0-9]+' | head -1)
+                echo "    $PR_FOUND → $(basename $(dirname $(dirname "$z")))"
+              done
+              echo ""
+
+              if [ -z "$PR" ]; then
+                # ============================================================
+                # ALL MODE: Use FIRST PR's before-pr.zip (pre-story state)
+                # and LAST PR's after-pr.zip (final deployed state)
+                # ============================================================
+                BEFORE_ZIP=$(echo "$BEFORE_ZIPS" | head -1)
+                AFTER_ZIP=$(echo "$AFTER_ZIPS" | tail -1)
+                FIRST_PR=$(echo "$BEFORE_ZIP" | grep -oP 'PR-[0-9]+' | head -1)
+                LAST_PR=$(echo "$AFTER_ZIP" | grep -oP 'PR-[0-9]+' | head -1)
+                EFFECTIVE_PR="ALL"
+
+                echo "  [ALL MODE] Reverting entire story to pre-change state"
+                echo "    Using before-pr.zip from: $FIRST_PR (earliest = state before story)"
+                echo "    Using after-pr.zip from:  $LAST_PR (latest = what's currently deployed)"
+              else
+                # ============================================================
+                # SPECIFIC PR MODE: Use that PR's before-pr.zip
+                # ============================================================
+                BEFORE_ZIP=$(echo "$BEFORE_ZIPS" | grep "PR-${PR}/" | head -1)
+                AFTER_ZIP=$(echo "$AFTER_ZIPS" | grep "PR-${PR}/" | head -1)
+                EFFECTIVE_PR="$PR"
+
+                if [ -z "$BEFORE_ZIP" ]; then
+                  echo "##[error]before-pr.zip not found for $STORY/PR-$PR"
+                  echo "  Available PRs:"
+                  echo "$BEFORE_ZIPS" | while read -r z; do
+                    echo "    $(echo "$z" | grep -oP 'PR-[0-9]+')"
+                  done
+                  exit 1
+                fi
+
+                echo "  [SPECIFIC MODE] Reverting PR-$PR only"
+                echo "    Using before-pr.zip from: PR-$PR"
+              fi
+
+              echo ""
+              echo "  Selected before-pr.zip: $BEFORE_ZIP"
+
+              # Save effective PR for downstream stages
+              echo "##vso[task.setvariable variable=effectivePR;isOutput=true]$EFFECTIVE_PR"
+
+              mkdir -p /tmp/before_content /tmp/after_content
+              unzip -o "$BEFORE_ZIP" -d /tmp/before_content/ > /dev/null 2>&1
+              BEFORE_COUNT=$(find /tmp/before_content -name "*.sql" -type f | wc -l)
+              echo "  Files in before-pr.zip: $BEFORE_COUNT"
+
+              # Extract after-pr.zip for comparison
+              if [ -n "$AFTER_ZIP" ]; then
+                unzip -o "$AFTER_ZIP" -d /tmp/after_content/ > /dev/null 2>&1
+                AFTER_COUNT=$(find /tmp/after_content -name "*.sql" -type f | wc -l)
+                echo "  Files in after-pr.zip:  $AFTER_COUNT"
+              fi
+
+              # ============================================================
+              # Categorize files
+              #   MODIFIED: in both before & after → content was changed
+              #   NEW:      only in after → object was added by this PR
+              #   REMOVED:  only in before → object was deleted by this PR
+              # ============================================================
+              echo ""
+              echo "--- Change Analysis ---"
+
+              > /tmp/modified_files.txt
+              > /tmp/new_files.txt
+              > /tmp/removed_files.txt
+
+              # Find modified files (in both zips)
+              find /tmp/before_content -name "*.sql" -type f | while read -r bf; do
+                BASENAME=$(basename "$bf")
+                AFTER_MATCH=$(find /tmp/after_content -name "$BASENAME" -type f 2>/dev/null | head -1)
+                if [ -n "$AFTER_MATCH" ]; then
+                  echo "$BASENAME" >> /tmp/modified_files.txt
+                else
+                  echo "$BASENAME" >> /tmp/removed_files.txt
+                fi
+              done
+
+              # Find new files (only in after)
+              if [ -n "$AFTER_ZIP" ]; then
+                find /tmp/after_content -name "*.sql" -type f | while read -r af; do
+                  BASENAME=$(basename "$af")
+                  BEFORE_MATCH=$(find /tmp/before_content -name "$BASENAME" -type f 2>/dev/null | head -1)
+                  if [ -z "$BEFORE_MATCH" ]; then
+                    echo "$BASENAME" >> /tmp/new_files.txt
+                  fi
+                done
+              fi
+
+              MODIFIED_COUNT=$(wc -l < /tmp/modified_files.txt 2>/dev/null || echo 0)
+              NEW_COUNT=$(wc -l < /tmp/new_files.txt 2>/dev/null || echo 0)
+              REMOVED_COUNT=$(wc -l < /tmp/removed_files.txt 2>/dev/null || echo 0)
+
+              echo ""
+              echo "  Modified (revertable - restore before-pr version): $MODIFIED_COUNT"
+              cat /tmp/modified_files.txt 2>/dev/null | while read -r f; do echo "    [MODIFIED]  $f"; done
+
+              echo "  New (added by PR - need manual DROP to remove):    $NEW_COUNT"
+              cat /tmp/new_files.txt 2>/dev/null | while read -r f; do echo "    [NEW]       $f"; done
+
+              echo "  Removed (deleted by PR - already in before-pr):    $REMOVED_COUNT"
+              cat /tmp/removed_files.txt 2>/dev/null | while read -r f; do echo "    [REMOVED]   $f"; done
+
+              # ============================================================
+              # Determine which files to revert
+              # ============================================================
+              echo ""
+              echo "--- Selecting Files to Revert ---"
+
+              > /tmp/revert_list.txt
+
+              if [ "$SCOPE" = "ALL" ]; then
+                # Revert all modified files + re-add removed files
+                cat /tmp/modified_files.txt >> /tmp/revert_list.txt 2>/dev/null
+                cat /tmp/removed_files.txt >> /tmp/revert_list.txt 2>/dev/null
+                TOTAL_REVERTABLE=$((MODIFIED_COUNT + REMOVED_COUNT))
+                echo "  [ALL] Reverting all $TOTAL_REVERTABLE revertable files"
+              else
+                # Parse selected files
+                echo "$FILES_RAW" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^\s*$' | sort -u | while read -r sel; do
+                  [ -z "$sel" ] && continue
+                  # Check if it exists in before-pr (revertable)
+                  MATCH=$(find /tmp/before_content -name "$sel" -type f 2>/dev/null | head -1)
+                  if [ -n "$MATCH" ]; then
+                    echo "$sel" >> /tmp/revert_list.txt
+                    echo "  [SELECTED]  $sel"
+                  elif grep -qF "$sel" /tmp/new_files.txt 2>/dev/null; then
+                    echo "  [SKIP]      $sel - was NEW in this PR (need manual DROP)"
+                  else
+                    echo "  [NOT FOUND] $sel - not in before-pr.zip"
+                  fi
+                done
+              fi
+
+              REVERT_COUNT=$(wc -l < /tmp/revert_list.txt 2>/dev/null || echo 0)
+
+              if [ "$REVERT_COUNT" -eq 0 ]; then
+                echo "##[error]No revertable files selected!"
+                exit 1
+              fi
+
+              echo ""
+              echo "  Total files to revert: $REVERT_COUNT"
+
+              # ============================================================
+              # Copy selected before-pr files to revert package
+              # ============================================================
+              mkdir -p "$REVERT_DIR/snowflake"
+
+              while IFS= read -r revert_file; do
+                [ -z "$revert_file" ] && continue
+                SOURCE=$(find /tmp/before_content -name "$revert_file" -type f | head -1)
+                if [ -n "$SOURCE" ]; then
+                  cp "$SOURCE" "$REVERT_DIR/snowflake/$revert_file"
+                fi              done < /tmp/revert_list.txt
+
+              COPIED=$(find "$REVERT_DIR/snowflake" -name "*.sql" -type f | wc -l)
+              echo "  Copied $COPIED files to revert package"
+
+              # Save outputs
+              REVERT_SEMICOLON=$(cat /tmp/revert_list.txt | paste -sd ';' -)
+              echo "##vso[task.setvariable variable=revertFiles;isOutput=true]$REVERT_SEMICOLON"
+              echo "##vso[task.setvariable variable=revertCount;isOutput=true]$REVERT_COUNT"
+
+              if [ "$NEW_COUNT" -gt 0 ]; then
+                NEW_SEMICOLON=$(cat /tmp/new_files.txt | paste -sd ';' -)
+                echo "##vso[task.setvariable variable=newFiles;isOutput=true]$NEW_SEMICOLON"
+              fi
+
+              # Cleanup
+              rm -rf /tmp/before_content /tmp/after_content
+              rm -f /tmp/modified_files.txt /tmp/new_files.txt /tmp/removed_files.txt /tmp/revert_list.txt
+            name: Identify
+            displayName: "Identify & Select Files to Revert"
+
+          # Publish raw (untransformed) revert package
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish Raw Revert Files"
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/revert-deploy"
+              artifactName: "revert-raw-${{ parameters.jiraStory }}"
+  # =============================================
+  # Stage 2: Transform & Sort
+  # =============================================
+  - stage: Prepare
+    displayName: "Transform & Sort Revert Package"
+    dependsOn: Identify
+    variables:
+      revertFiles: $[ stageDependencies.Identify.DownloadAndCompare.outputs['Identify.revertFiles'] ]
+      revertCount: $[ stageDependencies.Identify.DownloadAndCompare.outputs['Identify.revertCount'] ]
+      effectivePR: $[ stageDependencies.Identify.DownloadAndCompare.outputs['Identify.effectivePR'] ]
+    jobs:
+      - job: TransformAndSort
+        displayName: "DEV → PROD Transform & Sort"
+        steps:
+          - checkout: none
+
+          - script: |
+              rm -rf "$(Pipeline.Workspace)/revert-deploy"
+            displayName: "Clean Workspace"
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download Raw Revert Package"
+            inputs:
+              artifactName: "revert-raw-${{ parameters.jiraStory }}"
+              targetPath: "$(Pipeline.Workspace)/revert-deploy"
+
+          # Transform DEV → PROD (same rules as actuarial-it-prod.yaml)
+          - script: |
+              echo "=========================================="
+              echo "  Transforming before-pr files DEV → PROD"
+              echo "=========================================="
+
+              DEPLOY_DIR="$(Pipeline.Workspace)/revert-deploy"
+
+              TEXT_FILES=$(find "$DEPLOY_DIR/snowflake" -name "*.sql" -type f)
+              TRANSFORM_COUNT=0
+
+              while IFS= read -r file; do
+                [ -z "$file" ] && continue
+                ORIGINAL_HASH=$(md5sum "$file" | awk '{print $1}')
+
+                # Server/Environment name replacements
+                sed -i 's/DCASTS/PDALDTI/g' "$file"
+                sed -i 's/dcasts/pdaldti/g' "$file"
+                sed -i 's/aflactest/AflacPROD2025/g' "$file"
+                sed -i 's/devsnowflakeacct/prodsnowflakeacct/g' "$file"
+                sed -i 's/ddadei01/pdadei01/g' "$file"
+                sed -i 's/email\.nt\.lab\.com/internalmail.aflac.com/g' "$file"
+                sed -i 's|D:\\Program Files\\7-Zip|C:\\Program Files\\7-Zip|g' "$file"
+
+                # JS7 Controller
+                sed -i 's/DEV02-Production/PROD01-Production/g' "$file"
+                sed -i 's/TEST01-Production/PROD01-Production/g' "$file"
+
+                # Path replacements
+                sed -i 's|/Individual_Dev/|/Individual/|g' "$file"
+                sed -i 's|/Group_Dev/|/Group/|g' "$file"
+                sed -i 's|/TierOne_Dev/|/TierOne/|g' "$file"
+                sed -i 's|\\Group_Dev\\|\\Group\\|g' "$file"
+                sed -i 's|\\Individual_Dev\\|\\Individual\\|g' "$file"
+                sed -i 's|\\Tierone_Dev\\|\\Tierone\\|g' "$file"
+                sed -i 's|\\Milliman\\|\\Milliman_DEI\\|g' "$file"
+                sed -i 's|\\DEIRoot\\|\\DEIWatchFolder\\|g' "$file"
+
+                # Environment word replacement
+                perl -i -pe '
+                  s/(?<![a-zA-Z\\%])DEV(?![a-zA-Z0-9%])/PROD/g;
+                  s/(?<![a-zA-Z\\%])dev(?![a-zA-Z0-9%])/prod/g;
+                ' "$file"
+
+                # Email handling
+                perl -i -pe '
+                  s/Actuarial-PDALDTI01\@aflac\.com/__KEEP_FROM_EMAIL__/gi;
+                  s/[A-Za-z0-9._%+\-]+\@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(\s*[;,]\s*[A-Za-z0-9._%+\-]+\@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})*(\s*[;,]\s*)?/ldtisupportteam\@aflac.com/g;
+                  s/__KEEP_FROM_EMAIL__/Actuarial-PDALDTI01\@aflac.com/g;
+                ' "$file"
+
+                NEW_HASH=$(md5sum "$file" | awk '{print $1}')
+                if [ "$ORIGINAL_HASH" != "$NEW_HASH" ]; then
+                  echo "  [TRANSFORMED] $(basename "$file")"
+                  TRANSFORM_COUNT=$((TRANSFORM_COUNT + 1))
+                fi
+              done <<< "$TEXT_FILES"
+
+              echo "  Files transformed: $TRANSFORM_COUNT"
+
+              # Rename files _dev_ → _prod_
+              echo ""
+              echo "--- Renaming files ---"
+              find "$DEPLOY_DIR/snowflake" -type f -name "*.sql" | sort | while read -r file; do
+                BASENAME=$(basename "$file")
+                DIR=$(dirname "$file")
+                NEW_NAME=$(echo "$BASENAME" | sed 's/_DEV_/_PROD_/g; s/_dev_/_prod_/g')
+                if [ "$BASENAME" != "$NEW_NAME" ]; then
+                  mv "$file" "$DIR/$NEW_NAME"
+                  echo "  $BASENAME → $NEW_NAME"
+                fi
+              done
+            displayName: "Transform DEV → PROD"
+
+          # Sort by execution order
+          - script: |
+              DEPLOY_DIR="$(Pipeline.Workspace)/revert-deploy"
+              ORDERED_ROOT="$DEPLOY_DIR/snowflake-ordered"
+
+              rm -rf "$ORDERED_ROOT"
+              mkdir -p "$ORDERED_ROOT"
+
+              echo "--- Sorting revert files by execution order ---"
+
+              find "$DEPLOY_DIR/snowflake" -name "*.sql" -type f | while read -r sql_file; do
+                BASENAME=$(basename "$sql_file")
+                case "$BASENAME" in
+                  R__ff_*)     ORDER="01" ;;
+                  R__stage_*)  ORDER="02" ;;
+                  R__seq_*)    ORDER="03" ;;
+                  R__table_*)  ORDER="04" ;;
+                  R__stream_*) ORDER="05" ;;
+                  R__view_*)   ORDER="06" ;;
+                  R__fn_*)     ORDER="07" ;;
+                  R__sp_*)     ORDER="08" ;;
+                  R__task_*)   ORDER="09" ;;
+                  R__pipe_*)   ORDER="10" ;;
+                  V[0-9]*)     ORDER="11" ;;
+                  *)           ORDER="99" ;;
+                esac
+
+                mkdir -p "$ORDERED_ROOT/$ORDER"
+                cp "$sql_file" "$ORDERED_ROOT/$ORDER/$BASENAME"
+                echo "  [$ORDER] $BASENAME"
+              done
+
+              TOTAL=$(find "$ORDERED_ROOT" -name "*.sql" -type f | wc -l)
+              echo "  Sorted files: $TOTAL"
+            displayName: "Sort by Execution Order"
+
+          # Wrap Jinja conflicts
+          - script: |
+              ORDERED_ROOT="$(Pipeline.Workspace)/revert-deploy/snowflake-ordered"
+              WRAPPED=0
+              while IFS= read -r sp_file; do
+                [ -z "$sp_file" ] && continue
+                if grep -q '{{' "$sp_file" && ! grep -q '{% raw %}' "$sp_file"; then
+                  sed -i '1i {% raw %}' "$sp_file"
+                  echo '{% endraw %}' >> "$sp_file"
+                  echo "  [JINJA] Wrapped: $(basename "$sp_file")"
+                  WRAPPED=$((WRAPPED + 1))
+                fi              done < <(find "$ORDERED_ROOT" -name "*.sql" -type f 2>/dev/null)
+              echo "  Files wrapped: $WRAPPED"
+            displayName: "Wrap Jinja-Conflicting SQL"
+
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish Transformed Revert Package"
+            inputs:
+              targetPath: "$(Pipeline.Workspace)/revert-deploy"
+              artifactName: "revert-${{ parameters.jiraStory }}"
+
+  # =============================================
+  # Stage 3: Dry Run
+  # =============================================
+  - stage: DryRun
+    displayName: "Dry Run Validation"
+    dependsOn:
+      - Identify
+      - Prepare
+    jobs:
+      - job: ValidateRevert
+        displayName: "Schemachange Dry Run (Revert)"
+        steps:
+          - checkout: none          
+          - script: |
+              rm -rf "$(Pipeline.Workspace)/revert-deploy"
+            displayName: "Clean Workspace"
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download Revert Package"
+            inputs:
+              artifactName: "revert-${{ parameters.jiraStory }}"
+              targetPath: "$(Pipeline.Workspace)/revert-deploy"
+
+          - template: templates/schemachange-deploy.yaml
+            parameters:
+              environment: "PROD"
+              dryRun: true
+              orderedRoot: "$(Pipeline.Workspace)/revert-deploy/snowflake-ordered"
+              secureFileName: "$(private_key)"
+              sfAccount: "$(sf_account)"
+              sfUser: "$(sf_username)"
+              sfRole: "$(sf_role)"
+              sfWarehouse: "$(sf_warehouse)"
+              sfDatabase: "$(sf_database)"
+              sfPassphrase: "$(sf_passphrase)"
+
+  # =============================================
+  # Stage 4: Deploy Revert to PROD
+  # =============================================
+  - stage: DeployRevert
+    displayName: "Deploy Revert to PROD"
+    dependsOn:
+      - Identify
+      - Prepare
+      - DryRun
+    condition: |
+      and(
+        succeeded('DryRun'),
+        eq(${{ parameters.dryRunOnly }}, false)
+      )
+    variables:
+      revertFiles: $[ stageDependencies.Identify.DownloadAndCompare.outputs['Identify.revertFiles'] ]
+      revertCount: $[ stageDependencies.Identify.DownloadAndCompare.outputs['Identify.revertCount'] ]
+      newFiles: $[ stageDependencies.Identify.DownloadAndCompare.outputs['Identify.newFiles'] ]
+      effectivePR: $[ stageDependencies.Identify.DownloadAndCompare.outputs['Identify.effectivePR'] ]
+    jobs:
+      - deployment: RevertPROD
+        displayName: "Revert ${{ parameters.jiraStory }} in PROD"
+        environment: "PROD"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: |
+                    rm -rf "$(Pipeline.Workspace)/revert-deploy"
+                  displayName: "Clean Workspace"
+
+                - task: DownloadPipelineArtifact@2
+                  displayName: "Download Revert Package"
+                  inputs:
+                    artifactName: "revert-${{ parameters.jiraStory }}"
+                    targetPath: "$(Pipeline.Workspace)/revert-deploy"
+
+                - script: |
+                    pip install snowflake-connector-python cryptography --quiet
+                  displayName: "Install Python Dependencies"
+
+                - task: DownloadSecureFile@1
+                  displayName: "Download Private Key"
+                  name: revertKey
+                  inputs:
+                    secureFile: "$(private_key)"
+
+                # Record pre-revert timestamp
+                - script: |
+                    cp "$(revertKey.secureFilePath)" "$(Pipeline.Workspace)/snowflake_key.p8"
+                    chmod 600 "$(Pipeline.Workspace)/snowflake_key.p8"
+
+                    python3 << 'PYTHON_SCRIPT'
+                    import os
+                    from cryptography.hazmat.primitives import serialization
+                    from cryptography.hazmat.backends import default_backend
+                    import snowflake.connector
+
+                    account = os.environ['SF_ACCOUNT']
+                    user = os.environ['SF_USER']
+                    role = os.environ['SF_ROLE']
+                    warehouse = os.environ['SF_WAREHOUSE']
+                    database = os.environ['SF_DATABASE']
+                    passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+
+                    key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+                    with open(key_path, 'rb') as f:
+                        p_key = serialization.load_pem_private_key(
+                            f.read(),
+                            password=passphrase if passphrase else None,
+                            backend=default_backend()
+                        )
+
+                    pkb = p_key.private_bytes(
+                        encoding=serialization.Encoding.DER,
+                        format=serialization.PrivateFormat.PKCS8,
+                        encryption_algorithm=serialization.NoEncryption()
+                    )
+
+                    conn = snowflake.connector.connect(
+                        account=account, user=user, private_key=pkb,
+                        role=role, warehouse=warehouse, database=database
+                    )
+                    cursor = conn.cursor()
+                    cursor.execute("SELECT CURRENT_TIMESTAMP()")
+                    ts = cursor.fetchone()[0].strftime('%Y-%m-%d %H:%M:%S.%f')
+                    print(f"  Pre-revert timestamp: {ts}")
+                    print(f"##vso[task.setvariable variable=preRevertTimestamp]{ts}")
+                    cursor.close()
+                    conn.close()
+                    PYTHON_SCRIPT
+                  displayName: "Record Pre-Revert Timestamp"
+                  env:
+                    SF_ACCOUNT: $(sf_account)
+                    SF_USER: $(sf_username)
+                    SF_ROLE: $(sf_role)
+                    SF_WAREHOUSE: $(sf_warehouse)
+                    SF_DATABASE: $(sf_database)
+                    SF_PASSPHRASE: $(sf_passphrase)
+                    PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+
+                # Deploy the before-pr versions via schemachange
+                - template: templates/schemachange-deploy.yaml
+                  parameters:
+                    environment: "PROD"
+                    dryRun: false
+                    orderedRoot: "$(Pipeline.Workspace)/revert-deploy/snowflake-ordered"
+                    secureFileName: "$(private_key)"
+                    sfAccount: "$(sf_account)"
+                    sfUser: "$(sf_username)"
+                    sfRole: "$(sf_role)"
+                    sfWarehouse: "$(sf_warehouse)"
+                    sfDatabase: "$(sf_database)"
+                    sfPassphrase: "$(sf_passphrase)"
+
+                # Track revert in deployment tracker
+                - script: |
+                    echo "--- Recording revert to tracking table ---"
+
+                    python3 << 'PYTHON_SCRIPT'
+                    import os, json
+                    from cryptography.hazmat.primitives import serialization
+                    from cryptography.hazmat.backends import default_backend
+                    import snowflake.connector
+
+                    account = os.environ['SF_ACCOUNT']
+                    user = os.environ['SF_USER']
+                    role = os.environ['SF_ROLE']
+                    warehouse = os.environ['SF_WAREHOUSE']
+                    database = os.environ['SF_DATABASE']
+                    passphrase = os.environ.get('SF_PASSPHRASE', '').encode()
+
+                    key_path = os.path.join(os.environ['PIPELINE_WORKSPACE'], 'snowflake_key.p8')
+                    with open(key_path, 'rb') as f:
+                        p_key = serialization.load_pem_private_key(
+                            f.read(),
+                            password=passphrase if passphrase else None,
+                            backend=default_backend()
+                        )
+
+                    pkb = p_key.private_bytes(
+                        encoding=serialization.Encoding.DER,
+                        format=serialization.PrivateFormat.PKCS8,
+                        encryption_algorithm=serialization.NoEncryption()
+                    )
+
+                    conn = snowflake.connector.connect(
+                        account=account, user=user, private_key=pkb,
+                        role=role, warehouse=warehouse, database=database,
+                        schema='SCHEMACHANGE'
+                    )
+
+                    jira = os.environ.get('JIRA_STORY', 'UNKNOWN')
+                    pr_num = os.environ.get('PR_NUMBER', '')
+                    run_id = os.environ.get('BUILD_BUILDID', '')
+                    pipeline_name = os.environ.get('BUILD_DEFINITIONNAME', '')
+                    revert_files_raw = os.environ.get('REVERT_FILES', '')                    file_basenames = [f.strip() for f in revert_files_raw.split(';') if f.strip()]
+                    files_json = json.dumps(sorted(file_basenames))
+                    file_count = len(file_basenames)
+
+                    cursor = conn.cursor()
+
+                    # ============================================================
+                    # Step 1: Mark original deployment record(s) as ROLLED_BACK
+                    # This updates the most recent SUCCESS/PARTIAL record for this
+                    # story in PROD so the tracker shows it was undone
+                    # ============================================================
+                    cursor.execute("""
+                        UPDATE DEPLOYMENT_TRACKER
+                        SET STATUS = 'ROLLED_BACK'
+                        WHERE JIRA_NUMBER = %s
+                          AND ENVIRONMENT = 'PROD'
+                          AND STATUS IN ('SUCCESS', 'PARTIAL')
+                    """, (jira,))
+
+                    rows_updated = cursor.rowcount
+                    if rows_updated > 0:
+                        print(f"  [OK] Marked {rows_updated} original deployment record(s) as ROLLED_BACK")
+                    else:
+                        print(f"  [WARN] No original deployment record found for {jira} in PROD")
+
+                    # ============================================================
+                    # Step 2: Insert new REVERTED record
+                    # ============================================================
+                    cursor.execute("""
+                        INSERT INTO DEPLOYMENT_TRACKER
+                            (JIRA_NUMBER, PR_NUMBER, PIPELINE_RUN_ID, PIPELINE_NAME,
+                             DEPLOYED_BY, ENVIRONMENT, RELEASE_NUMBER, FILES_DEPLOYED, FILE_COUNT, STATUS)
+                        SELECT %s, %s, %s, %s, %s, %s, %s, PARSE_JSON(%s), %s, %s
+                    """, (jira, f'REVERT-PR-{pr_num}', run_id, pipeline_name,
+                          user, 'PROD', f'REVERT-{jira}-PR-{pr_num}',
+                          files_json, file_count, 'REVERTED'))                    print(f"  [OK] Tracked revert: {jira} | PR-{pr_num} | {file_count} files reverted")
+                    cursor.close()
+                    conn.close()
+                    PYTHON_SCRIPT
+                  displayName: "Track Revert in Snowflake"
+                  condition: succeededOrFailed()
+                  env:
+                    SF_ACCOUNT: $(sf_account)
+                    SF_USER: $(sf_username)
+                    SF_ROLE: $(sf_role)
+                    SF_WAREHOUSE: $(sf_warehouse)
+                    SF_DATABASE: $(sf_database)
+                    SF_PASSPHRASE: $(sf_passphrase)
+                    PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+                    JIRA_STORY: ${{ parameters.jiraStory }}
+                    PR_NUMBER: $(effectivePR)
+                    REVERT_FILES: $(revertFiles)
+
+                # Update prod branch with reverted files
+                - checkout: self
+                  persistCredentials: true
+                  fetchDepth: 0
+
+                - script: |
+                    set -e
+
+                    STORY="${{ parameters.jiraStory }}"
+                    PR="$(effectivePR)"
+                    REVERT_DIR="$(Pipeline.Workspace)/revert-deploy"
+
+                    cd "$(Build.Repository.LocalPath)"
+                    git config user.email "pipeline@aflac.com"
+                    git config user.name "PROD Revert Pipeline"
+                    git fetch origin
+                    git checkout prod
+                    git pull origin prod
+
+                    REPO_DIR="$(Build.Repository.LocalPath)"
+
+                    # Copy PROD-transformed before-pr files into repo structure
+                    find "$REVERT_DIR/snowflake-ordered" -name "*.sql" -type f | while read -r sql_file; do
+                      BASENAME=$(basename "$sql_file")
+
+                      case "$BASENAME" in
+                        R__ff_*)     OBJ_TYPE="file_formats" ;;
+                        R__stage_*)  OBJ_TYPE="stages" ;;
+                        R__seq_*)    OBJ_TYPE="sequences" ;;
+                        R__table_*)  OBJ_TYPE="tables" ;;
+                        R__stream_*) OBJ_TYPE="streams" ;;
+                        R__view_*)   OBJ_TYPE="views" ;;
+                        R__fn_*)     OBJ_TYPE="functions" ;;
+                        R__sp_*)     OBJ_TYPE="storedprocs" ;;
+                        R__task_*)   OBJ_TYPE="tasks" ;;
+                        R__pipe_*)   OBJ_TYPE="pipes" ;;
+                        *)           OBJ_TYPE="other" ;;
+                      esac
+
+                      STRIPPED=$(echo "$BASENAME" | sed -E 's/^R__(ff|stage|seq|table|stream|view|fn|sp|task|pipe)_//')
+                      DATABASE=$(echo "$STRIPPED" | cut -d'.' -f1)
+                      SCHEMA=$(echo "$STRIPPED" | cut -d'.' -f2)
+
+                      if [ -n "$DATABASE" ] && [ -n "$SCHEMA" ] && [ "$DATABASE" != "$STRIPPED" ]; then
+                        DEST_FOLDER="$REPO_DIR/snowflake/$OBJ_TYPE/$DATABASE/$SCHEMA"
+                      else
+                        DEST_FOLDER="$REPO_DIR/snowflake/$OBJ_TYPE"
+                      fi
+
+                      mkdir -p "$DEST_FOLDER"
+                      cp "$sql_file" "$DEST_FOLDER/$BASENAME"
+                      echo "  [RESTORED] $BASENAME"
+                    done
+
+                    git add -A
+
+                    if git diff --cached --quiet; then
+                      echo "  [SKIP] No changes (files already match before-pr version)"
+                    else
+                      COMMIT_MSG="REVERT: $STORY/PR-$PR (PROD-transformed)
+
+                    Reverted to before-pr.zip state from Cloudsmith.
+                    Source: $(artifactRepoPath)/$(componentName)/$STORY/PR-$PR/snowflake/before-pr.zip
+
+                    NOTE: These files contain PROD environment values (ACT_PROD_*, PDALDTI, etc.)
+
+                    Pipeline Run: $(Build.BuildId)
+                    Reverted by: $(Build.RequestedFor)
+                    Date: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+
+                      git commit -m "$COMMIT_MSG"
+                      git push origin prod
+                      echo "  [OK] prod branch updated with reverted files"
+                    fi
+                  displayName: "Update prod Branch (Revert)"
+
+                # Summary                
+                - script: |
+                    echo "=========================================="
+                    echo "  PROD Revert Complete"
+                    echo "=========================================="
+                    echo "  Story:   ${{ parameters.jiraStory }}"
+                    echo "  PR:      PR-$(effectivePR)"
+                    echo "  Scope:   ${{ parameters.revertScope }}"
+                    echo "  Files:   $(revertCount)"
+                    echo ""
+                    echo "  Source:  before-pr.zip from Cloudsmith"
+                    echo "  Action:  Redeployed prior version via schemachange"
+                    echo ""
+
+                    NEW_FILES="$(newFiles)"
+                    if [ -n "$NEW_FILES" ] && [ "$NEW_FILES" != " " ]; then
+                      echo "  WARNING: These files were NEW in the PR and"
+                      echo "  were NOT reverted (need manual DROP in Snowflake):"
+                      echo "$NEW_FILES" | tr ';' '\n' | while read -r nf; do
+                        [ -z "$nf" ] && continue
+                        echo "    - $nf"
+                      done
+                    fi
+                    echo "=========================================="
+                  displayName: "Revert Summary"
+                  condition: succeededOrFailed()

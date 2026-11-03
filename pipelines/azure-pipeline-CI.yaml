@@ -1,0 +1,654 @@
+trigger: none  # No CI trigger - this pipeline runs only on PRs
+
+pr:
+  branches:
+    include:
+      - main
+
+  paths:
+    exclude:
+    - README.md
+
+variables:
+- name: componentName
+  value: 'actuarial-it-snowflake'
+- name: asCode
+  value: '7987737'
+- name: applicationName
+  value: 'actuarial-data-warehouse-adw' 
+- name: BROWSERSLIST_IGNORE_OLD_DATA
+  value: true
+- name: buildArtifacts
+  value: '' # Update this variable to refernce the artifacts produced by your build
+
+
+# --------------------------------------------------------
+# Defaults to Linux Agent Pool:
+# Update to AflacWindowsAgentPool for Windows
+# Update to AflacMacAgentPool for Mac
+# --------------------------------------------------------
+pool: AflacAWSLinuxAgentPool
+
+workspace:
+  clean: all
+
+# --------------------------------------------------------
+# Setup to pull in necesssary pipeline templates
+# ------------------------------------------------------
+resources:
+  repositories:
+  - repository: templates
+    type: github
+    name: Aflac-Prod/DevOps-GenericPipeline-Templates
+    endpoint: Aflac-Prod
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+
+
+steps:
+
+# --------------------------------------------------------
+# Run SQ Prepare Configuration for analysis
+# https://sonarqube.aws.aflac.com/
+# --------------------------------------------------------
+- template: pipelines/common/sonarqube-prepare-ci-template.yml@templates
+  parameters:
+    sonarqubeBuildTool: 'other'
+    projectName: $(componentName)
+    projectKey: $(asCode)-$(componentName)
+    extraProperties: ''
+
+#---------------------------------#
+# Add your build Tasks below here
+#---------------------------------#
+
+# Validate JSON syntax for any .json files changed in this PR.
+# This catches malformed JS7 workflow/object files before deployment.
+- script: |
+    git diff --name-only origin/main...HEAD -- '**/*.json' 2>/dev/null > changed_json_files.txt
+
+    if [ ! -s changed_json_files.txt ]; then
+      echo "✅ No JSON files changed in this PR - skipping JSON validation"
+      exit 0
+    fi
+
+    echo "Validating changed JSON files..."
+    sed 's/^/  /' changed_json_files.txt
+    echo ""
+
+    python3 - changed_json_files.txt <<'PY'
+    import json
+    import os
+    import sys
+
+    changed_files_path = sys.argv[1]
+    with open(changed_files_path, "r", encoding="utf-8") as changed_files:
+      files = [f.strip() for f in changed_files if f.strip()]
+
+    errors = []
+
+    for path in files:
+      # Skip deleted/renamed-away files in diff list.
+      if not os.path.isfile(path):
+        continue
+      try:
+        with open(path, "r", encoding="utf-8") as fh:
+          json.load(fh)
+      except json.JSONDecodeError as e:
+        errors.append(f"  ❌ {path}:{e.lineno}:{e.colno} {e.msg}")
+      except Exception as e:
+        errors.append(f"  ❌ {path}: {e}")
+
+    if errors:
+     print("##[error]Invalid JSON detected:")
+     print("\n".join(errors))
+     sys.exit(1)
+
+    print("✅ JSON syntax valid")
+    PY
+  displayName: 'Validate Changed JSON Files'
+
+# Validate only .sql files exist in snowflake/ and "sql queries/" folders
+- script: |
+    # Check if any relevant folders were changed
+    CHANGED_SNOWFLAKE=$(git diff --name-only origin/main...HEAD -- 'snowflake/**' 2>/dev/null)
+    CHANGED_SQLQUERIES=$(git diff --name-only origin/main...HEAD -- 'sql queries/**' 2>/dev/null)
+
+    if [ -z "$CHANGED_SNOWFLAKE" ] && [ -z "$CHANGED_SQLQUERIES" ]; then
+      echo "✅ No snowflake or sql queries files changed in this PR - skipping"
+      exit 0
+    fi
+
+    ERRORS=""
+
+    # snowflake/ folder: only .sql files allowed
+    if [ -n "$CHANGED_SNOWFLAKE" ]; then
+      echo "Validating snowflake/ folder contains only .sql files..."
+      invalid_sf=$(echo "$CHANGED_SNOWFLAKE" | grep -v '\.sql$' || true)
+      if [ -n "$invalid_sf" ]; then
+        ERRORS="${ERRORS}\n##[error]Non-.sql files found in snowflake/ folder:\n$invalid_sf"
+      else
+        echo "  ✅ snowflake/ - All changed files are .sql"
+      fi
+    fi
+
+    # "sql queries/" folder: only .sql files allowed
+    if [ -n "$CHANGED_SQLQUERIES" ]; then
+      echo "Validating 'sql queries/' folder contains only .sql files..."
+      invalid_sq=$(echo "$CHANGED_SQLQUERIES" | grep -v '\.sql$' || true)
+      if [ -n "$invalid_sq" ]; then
+        ERRORS="${ERRORS}\n##[error]Non-.sql files found in 'sql queries/' folder:\n$invalid_sq"
+      else
+        echo "  ✅ sql queries/ - All changed files are .sql"
+      fi
+    fi
+
+    if [ -n "$ERRORS" ]; then
+      echo -e "$ERRORS"
+      exit 1
+    fi
+
+    echo "✅ All file types valid"
+  displayName: 'Check File Types'
+
+# Validate Schemachange naming convention (snowflake/ only)
+- script: |
+    # Only check snowflake files changed in this PR
+    CHANGED_SQL=$(git diff --name-only origin/main...HEAD -- 'snowflake/**/*.sql' 2>/dev/null)
+
+    if [ -z "$CHANGED_SQL" ]; then
+      echo "✅ No snowflake SQL files changed in this PR - skipping naming check"
+      exit 0
+    fi
+
+    echo "Checking Schemachange naming convention..."
+    echo "Files to check:"
+    echo "$CHANGED_SQL" | sed 's/^/  /'
+    echo ""
+
+    # Check only the FILENAME (not path) matches allowed patterns:
+    #   R__*        - Repeatable migrations (tables, views, procs, etc.)
+    #   V1.0.0__*   - Versioned migrations
+    #   schema_*    - Schema definitions (no R__ prefix)
+    #   db_*        - Database definitions (no R__ prefix)
+    invalid_names=""
+    while IFS= read -r file; do
+      [ -z "$file" ] && continue
+      [ ! -f "$file" ] && continue
+      filename=$(basename "$file")
+      if [[ ! "$filename" =~ ^(V[0-9]+\.[0-9]+\.[0-9]+__|R__|schema_|db_).+\.sql$ ]]; then
+        invalid_names="${invalid_names}\n  $file"
+      fi
+    done <<< "$CHANGED_SQL"
+
+    if [ -n "$invalid_names" ]; then
+      echo "##[error]Invalid naming convention:"
+      echo -e "$invalid_names"
+      echo ""
+      echo "Expected formats:"
+      echo "  R__table_db.schema.name.sql"
+      echo "  R__sp_db.schema.name.sql"
+      echo "  R__view_db.schema.name.sql"
+      echo "  schema_db.schema.sql"
+      echo "  db_database_name.sql"
+      echo "  V1.0.0__description.sql"
+      exit 1
+    fi
+    echo "✅ Naming convention valid"
+  displayName: 'Check Naming Convention'
+
+# Check for environment-specific folder names (_dev_, _uat_, _prod_)
+- script: |
+    echo "Checking for environment-specific folder names..."
+    
+    # Known exceptions: source system names that contain _prod but are NOT environment-specific
+    EXCEPTIONS="eods_prod|pmc_prod|edw_prod|rpm_prod|lab_analytics_prod"
+    
+    invalid_folders=$(find . -type d \( -iname "*_dev_*" -o -iname "*_uat_*" -o -iname "*_prod_*" -o -iname "*_dev" -o -iname "*_uat" -o -iname "*_prod" -o -iname "dev_*" -o -iname "uat_*" -o -iname "prod_*" \) ! -path "./.git/*" 2>/dev/null | grep -ivE "(${EXCEPTIONS})" || true)
+    if [ -n "$invalid_folders" ]; then
+      echo "##[error]Environment-specific folder names are not allowed."
+      echo "##[error]Folders containing _dev_, _uat_, or _prod_ found:"
+      echo "$invalid_folders"
+      echo ""
+      echo "This is a unified repository. Do not use environment-specific folders."
+      echo "If this is a source system name (like eods_prod), add it to the EXCEPTIONS list."
+      exit 1
+    fi
+    
+    echo "✅ No environment-specific folder names found"
+  displayName: 'Check No Environment-Specific Folders'
+
+# Check for hardcoded environment tokens (dev/uat/prod) in the DB token of filenames
+# The standard uses the 'env' placeholder in the database name (e.g. act_env_source),
+# not act_dev_source. Only the encoded <db> token is inspected so object names that
+# legitimately end in _dev/_uat/_prod (e.g. ...lobs_dev.sql) are not false-positives.
+- script: |
+    CHANGED_SQL=$(git diff --name-only origin/main...HEAD -- 'snowflake/**/*.sql' 2>/dev/null)
+    if [ -z "$CHANGED_SQL" ]; then
+      echo "✅ No snowflake SQL files changed in this PR - skipping env-token check"
+      exit 0
+    fi
+
+    echo "Checking the database token in filenames for hardcoded dev/uat/prod..."
+
+    # Source-system names that legitimately contain dev/uat/prod (not environments)
+    EXCEPTIONS="eods_prod|pmc_prod|edw_prod|rpm_prod|lab_analytics_prod"
+
+    ERRORS=""
+    ERROR_COUNT=0
+
+    while IFS= read -r file; do
+      [ -z "$file" ] && continue
+      [ ! -f "$file" ] && continue
+      filename=$(basename "$file")
+
+      # Only inspect the encoded <db> token, NOT the whole filename, so object
+      # names that legitimately end in _dev/_uat/_prod (e.g. ...lobs_dev.sql) are
+      # not false-positives. The env placeholder rule applies to the db portion.
+      #   R__<type>_<db>.<schema>.<name>.sql  -> db = 1st dot-segment after prefix
+      #   schema_<db>.<schema>.sql            -> db = 1st dot-segment after prefix
+      #   db_<database>.sql                   -> db = everything after 'db_'
+      db_token=""
+      if [[ "$filename" =~ ^R__ ]]; then
+        db_token=$(echo "$filename" | sed 's/^R__[a-z]*_//' | awk -F'.' '{print $1}')
+      elif [[ "$filename" =~ ^schema_ ]]; then
+        db_token=$(echo "$filename" | sed 's/^schema_//' | awk -F'.' '{print $1}')
+      elif [[ "$filename" =~ ^db_ ]]; then
+        db_token=$(echo "$filename" | sed 's/^db_//' | sed 's/\.sql$//')
+      fi
+
+      # Fallback: if the db token can't be parsed, scan the full basename
+      scan_target="$db_token"
+      scope="db token"
+      if [ -z "$db_token" ]; then
+        scan_target="$filename"
+        scope="filename"
+      fi
+
+      # Remove known-good source-system tokens before scanning
+      scrubbed=$(echo "$scan_target" | sed -E "s/(${EXCEPTIONS})//g")
+
+      # Flag dev/uat/prod when bounded by start/end or _ or . (e.g. act_dev_source)
+      if echo "$scrubbed" | grep -qiE '(^|[._])(dev|uat|prod)([._]|$)'; then
+        bad=$(echo "$scrubbed" | grep -oiE '(dev|uat|prod)' | head -1)
+        ERRORS="${ERRORS}\n  ❌ $file → hardcoded '$bad' in $scope '$scan_target' (use 'env' placeholder, e.g. act_env_source)"
+        ERROR_COUNT=$((ERROR_COUNT + 1))
+      fi
+    done <<< "$CHANGED_SQL"
+
+    if [ $ERROR_COUNT -gt 0 ]; then
+      echo "##[error]Found $ERROR_COUNT file(s) with hardcoded environment tokens:"
+      echo -e "$ERRORS"
+      echo ""
+      echo "This is a unified repository. Filenames must use the 'env' placeholder"
+      echo "(e.g. R__table_act_env_source.moody.naic.sql, schema_act_env_source.moody.sql),"
+      echo "not act_dev_source / act_uat_source / act_prod_source."
+      echo "If this is a source-system name (like eods_prod), add it to the EXCEPTIONS list."
+      exit 1
+    fi
+
+    echo "✅ No hardcoded dev/uat/prod tokens in filenames"
+  displayName: 'Check No Env Tokens In Filenames'
+
+# Validate file prefix matches SQL content and object name matches
+- script: |
+    # Only check files changed in this PR
+    CHANGED_SQL=$(git diff --name-only origin/main...HEAD -- 'snowflake/**/*.sql' 2>/dev/null)
+
+    if [ -z "$CHANGED_SQL" ]; then
+      echo "✅ No snowflake SQL files changed in this PR - skipping validation"
+      exit 0
+    fi
+
+    echo "Checking file prefix matches SQL content and object name matches..."
+    echo "Files to validate:"
+    echo "$CHANGED_SQL" | sed 's/^/  /'
+    echo ""
+
+    ERRORS=""
+    ERROR_COUNT=0
+
+    while IFS= read -r file; do
+      [ -z "$file" ] && continue
+      [ ! -f "$file" ] && continue
+      filename=$(basename "$file")
+      
+      # Skip versioned migrations (V1.0.0__*)
+      if [[ "$filename" =~ ^V[0-9] ]]; then
+        continue
+      fi
+        # Skip non-R__ files
+      if [[ ! "$filename" =~ ^R__ ]]; then
+        continue
+      fi
+
+      # Extract prefix type from filename: R__table_, R__sp_, R__view_, etc.
+      prefix_type=$(echo "$filename" | sed -n 's/^R__\([a-z]*\)_.*\.sql$/\1/p')
+      
+      if [ -z "$prefix_type" ]; then
+        ERRORS="${ERRORS}\n  ❌ $file → Cannot determine prefix type from filename"
+        ERROR_COUNT=$((ERROR_COUNT + 1))
+        continue
+      fi
+
+      # Extract object name from filename
+      # R__sp_db.schema.procname.sql → db.schema.procname
+      # R__sp_db.schema.procname_(2).sql → db.schema.procname (overloaded)
+      # R__sp_db.schema.procname_(2)_2.sql → db.schema.procname (overloaded variant)
+      obj_name=$(echo "$filename" | sed 's/^R__[a-z]*_//' | sed 's/\.sql$//' | sed -E 's/_\([0-9]+\)(_[0-9]+)?$//')
+      
+      # Get the last part (actual object name without db.schema)
+      obj_short_name=$(echo "$obj_name" | awk -F'.' '{print $NF}')
+      
+      # Check if this is an overloaded file (had _(N) suffix) - skip object name match
+      is_overloaded=false
+      if [[ "$filename" =~ _\([0-9]+\)(_[0-9]+)?\.sql$ ]]; then
+        is_overloaded=true
+      fi
+
+      # Replace 'env' placeholder with regex wildcard for matching
+      # Filenames use 'env' but SQL has actual environment (dev/uat/prod)
+      # Also handle 'prod'/'dev'/'uat' in filename → match any environment
+      obj_match_pattern=$(echo "$obj_short_name" | sed -E 's/(^|_)env(_|$)/\1[a-z]+\2/g' | sed -E 's/(^|_)(prod|dev|uat)(_|$)/\1[a-z]+\3/g')
+      
+      # Read file content (first 50 lines should have CREATE statement)
+      content=$(head -50 "$file" | tr '\n' ' ' | tr '\r' ' ')
+      
+      # Validate prefix matches expected CREATE statement
+      case "$prefix_type" in
+        table)
+          # Read full file content for complete validation
+          full_content=$(tr '\r\n' '  ' < "$file")
+
+          # Tables must NOT use OR REPLACE (would drop and recreate, losing data)
+          if echo "$full_content" | grep -qiE 'CREATE\s+OR\s+REPLACE\s+TABLE'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__table_ must use CREATE TABLE IF NOT EXISTS (not OR REPLACE)"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+
+          # DROP statements are not allowed (destructive, non-recoverable)
+          if echo "$full_content" | grep -qiE 'DROP\s+(TABLE|COLUMN|CONSTRAINT|INDEX)'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__table_ must not contain DROP statements (destructive operation)"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+
+          # Must contain CREATE TABLE or ALTER TABLE (or both)
+          if ! echo "$full_content" | grep -qiE '(CREATE\s+TABLE|ALTER\s+TABLE)'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__table_ file must contain CREATE TABLE IF NOT EXISTS or ALTER TABLE"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+
+          # If CREATE TABLE exists, it must be idempotent and match object name
+          if echo "$full_content" | grep -qiE 'CREATE\s+TABLE'; then
+            if ! echo "$full_content" | grep -qiE 'CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS'; then
+              ERRORS="${ERRORS}\n  ❌ $file → CREATE TABLE must use IF NOT EXISTS to be idempotent"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+            if ! echo "$full_content" | grep -qiE "CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+[^[:space:]]*${obj_match_pattern}"; then
+              ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE TABLE statement"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+          fi
+
+          # If ALTER TABLE exists, ADD must have IF NOT EXISTS (idempotent)
+          if echo "$full_content" | grep -qiE 'ALTER\s+TABLE'; then
+            if echo "$full_content" | grep -oiE 'ALTER\s+TABLE\s+[^;]*;' | grep -iE 'ADD\s+(COLUMN\s+)?' | grep -qivE 'IF\s+NOT\s+EXISTS'; then
+              ERRORS="${ERRORS}\n  ❌ $file → ALTER TABLE ADD must use IF NOT EXISTS to be idempotent"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+          fi
+          ;;
+        sp)
+          if ! echo "$content" | grep -qiE 'CREATE\s+OR\s+REPLACE\s+PROCEDURE'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__sp_ file must contain CREATE OR REPLACE PROCEDURE"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if [ "$is_overloaded" = false ]; then
+            if ! echo "$content" | grep -qiE "CREATE\s+OR\s+REPLACE\s+PROCEDURE\s+[^[:space:]]*${obj_match_pattern}\s*\("; then
+              ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE PROCEDURE statement"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+          fi
+          ;;
+        view)
+          if ! echo "$content" | grep -qiE 'CREATE\s+OR\s+REPLACE\s+(SECURE\s+)?VIEW'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__view_ file must contain CREATE OR REPLACE VIEW"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if ! echo "$content" | grep -qiE "CREATE\s+OR\s+REPLACE\s+(SECURE\s+)?VIEW\s+[^[:space:]]*${obj_match_pattern}"; then
+            ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE VIEW statement"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          ;;
+        mview)
+          # Allow both forms: CREATE OR REPLACE MATERIALIZED VIEW (for existing MVs)
+          # and CREATE MATERIALIZED VIEW IF NOT EXISTS (for new MVs)
+          if ! echo "$content" | grep -qiE 'CREATE\s+(OR\s+REPLACE\s+)?MATERIALIZED\s+VIEW\s+(IF\s+NOT\s+EXISTS\s+)?'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__mview_ file must contain CREATE MATERIALIZED VIEW (with or without OR REPLACE / IF NOT EXISTS)"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if ! echo "$content" | grep -qiE "CREATE\s+(OR\s+REPLACE\s+)?MATERIALIZED\s+VIEW\s+(IF\s+NOT\s+EXISTS\s+)?[^[:space:]]*${obj_match_pattern}"; then
+            ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE MATERIALIZED VIEW statement"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          ;;
+        mv|matview|materializedview)
+          ERRORS="${ERRORS}\n  ❌ $file → Use R__mview_ prefix for materialized views (aliases like R__mv_, R__matview_, R__materializedview_ are not allowed)"
+          ERROR_COUNT=$((ERROR_COUNT + 1))
+          continue
+          ;;
+        fn)
+          if ! echo "$content" | grep -qiE 'CREATE\s+OR\s+REPLACE\s+FUNCTION'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__fn_ file must contain CREATE OR REPLACE FUNCTION"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if [ "$is_overloaded" = false ]; then
+            if ! echo "$content" | grep -qiE "CREATE\s+OR\s+REPLACE\s+FUNCTION\s+[^[:space:]]*${obj_match_pattern}\s*\("; then
+              ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE FUNCTION statement"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              continue
+            fi
+          fi
+          ;;
+        ff)
+          if ! echo "$content" | grep -qiE 'CREATE\s+(OR\s+REPLACE\s+)?FILE\s+FORMAT'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__ff_ file must contain CREATE FILE FORMAT"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if ! echo "$content" | grep -qiE "CREATE\s+(OR\s+REPLACE\s+)?FILE\s+FORMAT\s+(IF\s+NOT\s+EXISTS\s+)?[^[:space:]]*${obj_match_pattern}"; then
+            ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE FILE FORMAT statement"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          ;;
+        stage)
+          if ! echo "$content" | grep -qiE 'CREATE\s+(OR\s+REPLACE\s+)?STAGE\s+(IF\s+NOT\s+EXISTS\s+)?'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__stage_ file must contain CREATE STAGE IF NOT EXISTS"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if ! echo "$content" | grep -qiE "CREATE\s+(OR\s+REPLACE\s+)?STAGE\s+(IF\s+NOT\s+EXISTS\s+)?[^[:space:]]*${obj_match_pattern}"; then
+            ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE STAGE statement"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          ;;
+        seq)
+          if ! echo "$content" | grep -qiE 'CREATE\s+(OR\s+REPLACE\s+)?SEQUENCE\s+(IF\s+NOT\s+EXISTS\s+)?'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__seq_ file must contain CREATE SEQUENCE"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if ! echo "$content" | grep -qiE "CREATE\s+(OR\s+REPLACE\s+)?SEQUENCE\s+(IF\s+NOT\s+EXISTS\s+)?[^[:space:]]*${obj_match_pattern}"; then
+            ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE SEQUENCE statement"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          ;;
+        stream)
+          if ! echo "$content" | grep -qiE 'CREATE\s+(OR\s+REPLACE\s+)?STREAM'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__stream_ file must contain CREATE STREAM"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if ! echo "$content" | grep -qiE "CREATE\s+(OR\s+REPLACE\s+)?STREAM\s+[^[:space:]]*${obj_match_pattern}"; then
+            ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE STREAM statement"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          ;;
+        task)
+          if ! echo "$content" | grep -qiE 'CREATE\s+(OR\s+REPLACE\s+)?TASK'; then
+            ERRORS="${ERRORS}\n  ❌ $file → R__task_ file must contain CREATE TASK"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          if ! echo "$content" | grep -qiE "CREATE\s+(OR\s+REPLACE\s+)?TASK\s+[^[:space:]]*${obj_match_pattern}"; then
+            ERRORS="${ERRORS}\n  ❌ $file → Object name '${obj_short_name}' not found in CREATE TASK statement"
+            ERROR_COUNT=$((ERROR_COUNT + 1))
+            continue
+          fi
+          ;;
+        *)
+          ERRORS="${ERRORS}\n  ⚠️  $file → Unknown prefix type '${prefix_type}'"
+          ERROR_COUNT=$((ERROR_COUNT + 1))
+          ;;
+      esac
+
+    done < <(find snowflake -type f -name "*.sql")
+
+    if [ $ERROR_COUNT -gt 0 ]; then
+      echo "##[error]Found $ERROR_COUNT file(s) with mismatched prefix or object name:"
+      echo -e "$ERRORS"
+      echo ""
+      echo "Expected conventions:"
+      echo "  R__table_db.schema.name.sql  → CREATE TABLE IF NOT EXISTS ...name..."
+      echo "  R__sp_db.schema.name.sql     → CREATE OR REPLACE PROCEDURE ...name..."
+      echo "  R__view_db.schema.name.sql   → CREATE OR REPLACE VIEW ...name..."
+      echo "  R__mview_db.schema.name.sql  → CREATE MATERIALIZED VIEW ...name..."
+      echo "  R__fn_db.schema.name.sql     → CREATE OR REPLACE FUNCTION ...name..."
+      echo "  R__stage_db.schema.name.sql  → CREATE STAGE IF NOT EXISTS ...name..."
+      echo "  R__seq_db.schema.name.sql    → CREATE SEQUENCE ...name..."
+      echo "  R__stream_db.schema.name.sql → CREATE STREAM ...name..."
+      echo "  R__task_db.schema.name.sql   → CREATE TASK ...name..."
+      exit 1
+    fi
+    
+    echo "✅ All file prefixes match SQL content and object names match"
+  displayName: 'Check Prefix Matches SQL Content'
+
+# Validate the folder path matches the db.schema encoded in the filename
+# Convention: snowflake/<objectType>/<database>/<schema>/R__<type>_<db>.<schema>.<name>.sql
+- script: |
+    # Only check snowflake R__ files changed in this PR
+    CHANGED_SQL=$(git diff --name-only origin/main...HEAD -- 'snowflake/**/*.sql' 2>/dev/null)
+
+    if [ -z "$CHANGED_SQL" ]; then
+      echo "✅ No snowflake SQL files changed in this PR - skipping path/schema check"
+      exit 0
+    fi
+
+    echo "Checking folder path matches db.schema in filename..."
+    echo "Files to check:"
+    echo "$CHANGED_SQL" | sed 's/^/  /'
+    echo ""
+
+    ERRORS=""
+    ERROR_COUNT=0
+
+    while IFS= read -r file; do
+      [ -z "$file" ] && continue
+      [ ! -f "$file" ] && continue
+      filename=$(basename "$file")
+
+      # Only applies to R__ files (versioned V-migrations and schema_/db_ are exempt)
+      if [[ ! "$filename" =~ ^R__ ]]; then
+        continue
+      fi
+
+      # Strip R__<type>_ prefix, then take db.schema from the remaining <db>.<schema>.<name>...
+      name_part=$(echo "$filename" | sed 's/^R__[a-z]*_//')
+      file_db=$(echo "$name_part" | awk -F'.' '{print $1}')
+      file_schema=$(echo "$name_part" | awk -F'.' '{print $2}')
+
+      if [ -z "$file_db" ] || [ -z "$file_schema" ]; then
+        ERRORS="${ERRORS}\n  ❌ $file → Cannot parse <db>.<schema> from filename"
+        ERROR_COUNT=$((ERROR_COUNT + 1))
+        continue
+      fi
+
+      # Expected path segments: snowflake/<objectType>/<db>/<schema>/
+      # $file = snowflake/tables/act_env_source/tierone/R__table_....sql
+      path_db=$(echo "$file" | awk -F'/' '{print $3}')
+      path_schema=$(echo "$file" | awk -F'/' '{print $4}')
+
+      if [ "$path_db" != "$file_db" ]; then
+        ERRORS="${ERRORS}\n  ❌ $file → database folder '$path_db' does not match filename db '$file_db'"
+        ERROR_COUNT=$((ERROR_COUNT + 1))
+        continue
+      fi
+
+      if [ "$path_schema" != "$file_schema" ]; then
+        ERRORS="${ERRORS}\n  ❌ $file → schema folder '$path_schema' does not match filename schema '$file_schema' (expected: snowflake/<objectType>/$file_db/$file_schema/)"
+        ERROR_COUNT=$((ERROR_COUNT + 1))
+        continue
+      fi
+    done <<< "$CHANGED_SQL"
+
+    if [ $ERROR_COUNT -gt 0 ]; then
+      echo "##[error]Found $ERROR_COUNT file(s) in the wrong folder:"
+      echo -e "$ERRORS"
+      echo ""
+      echo "Required layout: snowflake/<objectType>/<database>/<schema>/R__<type>_<db>.<schema>.<name>.sql"
+      echo "The <database> and <schema> folders must match the db.schema in the filename."
+      exit 1
+    fi
+
+    echo "✅ All files are in folders matching their db.schema"
+  displayName: 'Check Folder Path Matches Schema'
+
+
+
+# --------------------------------------------------------
+# Run SQ Analysis and Publish Results to SonarQube Server
+# https://sonarqube.aws.aflac.com/
+# --------------------------------------------------------
+- template: pipelines/common/sonarqube-analyze-publish-ci-template.yml@templates
+
+
+# --------------------------------------------------------
+# Artifact upload is handled in specialized CI pipelines for this repo.
+# --------------------------------------------------------
+
+# --------------------------------------------------------------------------------------------
+# Running Static Application Security Testing via Golden Bricks
+# ---------------------------------------------------------------------------------------------
+- task: ArchiveFiles@2
+  displayName: Archive Files
+  inputs:
+    rootFolderOrFile: '$(Build.ArtifactStagingDirectory)'
+    includeRootFolder: false
+    archiveType: 'zip'
+    archiveFile: '$(Build.ArtifactStagingDirectory)/$(componentName).zip'
+    replaceExistingArchive: true
+
+- template: bricks/security-scan.yml@goldenbricks
+  parameters:
+    securityScan.sast.binaryFilePath: '$(Build.ArtifactStagingDirectory)/$(componentName).zip'
+

@@ -1,0 +1,264 @@
+{
+  "_comment": "PROD-specific path/param replacements applied AFTER the standard DEV→PROD transform. Developers: add new entries to the 'replacements' array and submit a PR. The pipeline applies these automatically.",
+  "_instructions": {
+    "filePattern": "Glob pattern to match files in the deploy package. Use ** for recursive, * for wildcard.",
+    "type": "data = batch/txt files, sql = SQL files (DEFINE/SET), js7 = JS7 JSON workflow files",
+    "variable": "For JS7 jobs: the variable/param name to replace the value of. For data files: the variable name (e.g., SRC_DIR) in SET statements.",
+    "newValue": "The PROD value to set. Use backslashes as-is (JSON requires \\\\).",
+    "description": "Human-readable note about what this replacement does."
+  },
+  "replacements": [
+    {
+      "id": 1,
+      "description": "TOIC user ref file load - SRC_DIR for PROD NAS path",
+      "type": "data",
+      "filePattern": "**/toic_user_ref_file_load.bat",
+      "variable": "SRC_DIR",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%VALYEAR%-%VALMONTH%"
+    },
+    {
+      "id": 2,
+      "description": "TOIC user ref file load - CURR_SRC_DIR for PROD NAS path",
+      "type": "data",
+      "filePattern": "**/toic_user_ref_file_load.bat",
+      "variable": "CURR_SRC_DIR",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\!_YYYY!-!_MM!"
+    },
+    {
+      "id": 3,
+      "description": "TOIC 4th BD archive job - src_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_4th_bd.workflow.json",
+      "variable": "src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%"
+    },
+    {
+      "id": 4,
+      "description": "TOIC 4th BD archive job - trg_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_4th_bd.workflow.json",
+      "variable": "trg_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%\\Archive"
+    },
+    {
+      "id": 5,
+      "description": "TOIC 7th BD archive job - src_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_7th_bd.workflow.json",
+      "variable": "src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%"
+    },
+    {
+      "id": 6,
+      "description": "TOIC 7th BD archive job - trg_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_7th_bd.workflow.json",
+      "variable": "trg_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%\\Archive"
+    },
+    {
+      "id": 7,
+      "description": "TOIC 7th BD archive job - curr_src_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_7th_bd.workflow.json",
+      "variable": "curr_src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\!_YYYY!-!_MM!"
+    },
+    {
+      "id": 8,
+      "description": "TOIC 7th BD archive job - curr_arc_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_7th_bd.workflow.json",
+      "variable": "curr_arc_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\!_YYYY!-!_MM!\\Archive"
+    },
+    {
+      "id": 9,
+      "description": "TOIC ODDL archive job - src_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_oddl.workflow.json",
+      "variable": "src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%"
+    },
+    {
+      "id": 10,
+      "description": "TOIC ODDL archive job - trg_dir",
+      "type": "js7",
+      "filePattern": "**/toic_user_ref_oddl.workflow.json",
+      "variable": "trg_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%\\Archive"
+    },
+    {
+      "id": 11,
+      "description": "HA On-Adj 4th BD archive job - src_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_On_Adj_Process.workflow.json",
+      "variable": "src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%"
+    },
+    {
+      "id": 12,
+      "description": "HA On-Adj 4th BD archive job - trg_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_On_Adj_Process.workflow.json",
+      "variable": "trg_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%\\Archive"
+    },
+    {
+      "id": 13,
+      "description": "HA On-Adj 4th BD archive job - curr_src_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_On_Adj_Process.workflow.json",
+      "variable": "curr_src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\!_YYYY!-!_MM!"
+    },
+    {
+      "id": 14,
+      "description": "HA On-Adj 4th BD archive job - curr_arc_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_On_Adj_Process.workflow.json",
+      "variable": "curr_arc_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\!_YYYY!-!_MM!\\Archive"
+    },
+    {
+      "id": 15,
+      "description": "HA Off-Adj 7th BD archive job - src_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_Off_Adj_Process.workflow.json",
+      "variable": "src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%"
+    },
+    {
+      "id": 16,
+      "description": "HA Off-Adj 7th BD archive job - trg_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_Off_Adj_Process.workflow.json",
+      "variable": "trg_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\%pyear%-%pmonth%\\Archive"
+    },
+    {
+      "id": 17,
+      "description": "HA Off-Adj 7th BD archive job - curr_src_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_Off_Adj_Process.workflow.json",
+      "variable": "curr_src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\!_YYYY!-!_MM!"
+    },
+    {
+      "id": 18,
+      "description": "HA Off-Adj 7th BD archive job - curr_arc_dir",
+      "type": "js7",
+      "filePattern": "**/Toic_HA_Off_Adj_Process.workflow.json",
+      "variable": "curr_arc_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\TierOne\\!_YYYY!-!_MM!\\Archive"
+    },
+    {
+      "id": 19,
+      "description": "SAP GL One Pager file watcher - source_path param",
+      "type": "js7",
+      "filePattern": "**/SAP_GL_ONE_PAGER_DAILY_LOAD.workflow.json",
+      "variable": "source_path",
+      "newValue": "\\\\pafsxsap01.aws.aflac.com\\share\\SAPInterfaces\\100\\US\\Interfaces\\ADW_GLAccountBalance"
+    },
+    {
+      "id": 20,
+      "description": "SAP GL One Pager file transfer - sap_gl_src_dir param",
+      "type": "js7",
+      "filePattern": "**/SAP_GL_ONE_PAGER_DAILY_LOAD.workflow.json",
+      "variable": "sap_gl_src_dir",
+      "newValue": "\\\\pafsxsap01.aws.aflac.com\\share\\SAPInterfaces\\100\\US\\Interfaces\\ADW_GLAccountBalance"
+    },
+    {
+      "id": 21,
+      "description": "Finance ChartOfAccounts file transfer - sap_char_src_dir param",
+      "type": "js7",
+      "filePattern": "**/finance_chartofaccounts_oddl.workflow.json",
+      "variable": "sap_char_src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\FinancialControl\\%eyear%-%emonth%"
+    },
+	{
+      "id": 22,
+      "description": "AGI user ref file load - SRC_DIR for PROD NAS path",
+      "type": "data",
+      "filePattern": "**/grp_user_ref_file_load.bat",
+      "variable": "SRC_DIR",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\Group\\%VALYEAR%-%VALMONTH%"
+    },
+    {
+      "id": 23,
+      "description": "AGI user ref file load - CURR_SRC_DIR for PROD NAS path",
+      "type": "data",
+      "filePattern": "**/grp_user_ref_file_load.bat",
+      "variable": "CURR_SRC_DIR",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\Group\\!_YYYY!-!_MM!"
+    },
+    {
+      "id": 24,
+      "description": "Japan GTR file load from PROD path",
+      "type": "js7",
+      "filePattern": "**/AflacJapan_IFE.workflow.json",
+      "variable": "gtr_src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Japan\\Downloads\\GTR_IFE"
+    },
+	{
+      "id": 25,
+      "description": "Japan IBNR06 file load from PROD path",
+      "type": "js7",
+      "filePattern": "**/AflacJapan_IBNR06.workflow.json",
+      "variable": "ibnr_src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Japan\\Downloads\\IBNR06"
+    },
+	{
+      "id": 26,
+      "description": "Japan IBNR06 TB99 file load from PROD path",
+      "type": "js7",
+      "filePattern": "**/AflacJapan_IBNR06_TBL99.workflow.json",
+      "variable": "ibnr_tbl99_src_dir",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Japan\\Downloads\\IBNR06"
+    },
+	{
+      "id": 27,
+      "description": "Assumptions  file load from PROD path",
+      "type": "js7",
+      "filePattern": "**/Assumptions.workflow.json",
+      "variable": "SOURCE_PATH",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\Assumptions Manager"
+    },
+	{
+      "id": 28,
+      "description": "IND user ref file load - SRC_DIR for PROD NAS path",
+      "type": "data",
+      "filePattern": "**/Ind_user_ref_file_load.bat",
+      "variable": "SRC_DIR",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\Individual\\%VALYEAR%-%VALMONTH%"
+    },
+    {
+      "id": 29,
+      "description": "IND user ref file load - CURR_SRC_DIR for PROD NAS path",
+      "type": "data",
+      "filePattern": "**/Ind_user_ref_file_load.bat",
+      "variable": "CURR_SRC_DIR",
+      "newValue": "\\\\hq.aflac.com\\ntfs3\\LDTI\\IT\\Reference_Files_Drop_Folder\\Individual\\!_YYYY!-!_MM!"
+    },
+    {
+      "id": 30,
+      "description": "ELT service private key path for PROD",
+      "type": "data",
+      "filePattern": "**/*.ini",
+      "variable": "PRIVATE_KEY_PATH",
+      "newValue": "C:\\Users\\actuarial-user\\cicd_aflac_PROD.p8"
+	}
+  ],
+  "postDeployFolders": [
+    {
+      "id": 1,
+      "description": "Create SAP GL One Pager import folder on PROD server",
+      "path": "\\\\pdaldti01\\ACTUARIAL_STAGING\\data\\import\\SAP_Finance\\sap_gl_one_pager"
+    },
+    {
+      "id": 2,
+      "description": "Create FinancialControl import folder on PROD server",
+      "path": "\\\\pdaldti01\\ACTUARIAL_STAGING\\data\\import\\SAP_Finance\\FinancialControl"
+    }
+  ]
+}
