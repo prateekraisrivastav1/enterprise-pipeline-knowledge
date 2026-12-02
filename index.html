@@ -553,6 +553,8 @@ main:focus { outline: none; }
 .list-subhead { margin: var(--s4) 0 var(--s2); font-size: .875rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
 .reset-card { display: grid; gap: var(--s3); justify-items: start; }
 .storage-note { color: var(--muted); font-size: .875rem; }
+.route-complete { display: flex; align-items: center; gap: var(--s2); color: var(--uat); font-weight: 600; margin-bottom: var(--s3); }
+.route-complete .icon { width: 20px; height: 20px; }
 
 /* ===== DIALOG ============================================================ */
 dialog.confirm-dialog {
@@ -955,10 +957,15 @@ dialog.confirm-dialog::backdrop { background: rgba(11,18,32,.75); }
   ];
   var DEST_BY_ID = {};
   DESTINATIONS.forEach(function (d) { DEST_BY_ID[d.id] = d; });
-  // Recommended order: 1–7, then the advanced destination.
-  var RECOMMENDED = DESTINATIONS.slice().sort(function (a, b) {
+  // Display order for the map and lists: route 1–7, then the advanced destination.
+  // Recovery stays one of the eight destinations (counted in progress) but is
+  // never part of the recommended route.
+  var DISPLAY_ORDER = DESTINATIONS.slice().sort(function (a, b) {
     return (a.order || 99) - (b.order || 99);
   }).map(function (d) { return d.id; });
+  // Recommended learning route: only the seven numbered destinations
+  // (Command Base through Mission Debrief). Recovery is excluded.
+  var RECOMMENDED = DISPLAY_ORDER.filter(function (id) { return DEST_BY_ID[id].order; });
 
   /* ===== DATA: pipeline architecture stages ============================== */
   // type: auto | approval | conditional | manual | human
@@ -1325,7 +1332,7 @@ dialog.confirm-dialog::backdrop { background: rgba(11,18,32,.75); }
 
   function missionMapSVG() {
     var draw = (!mapState.drawn && !(reducedMotionQuery && reducedMotionQuery.matches)) ? ' route-draw' : '';
-    var nodes = RECOMMENDED.map(function (id) { return mapNodeSVG(DEST_BY_ID[id]); }).join('');
+    var nodes = DISPLAY_ORDER.map(function (id) { return mapNodeSVG(DEST_BY_ID[id]); }).join('');
     var cb = DEST_BY_ID['command-base'].map;
     var beaconCalm = Progress.status('command-base') !== 'not-started' ? ' is-calm' : '';
     return '' +
@@ -1734,7 +1741,7 @@ dialog.confirm-dialog::backdrop { background: rgba(11,18,32,.75); }
         '<a class="text-link open" href="#/dest/' + d.id + '" aria-label="Open ' + esc(d.name) + '">Open</a></span>' +
       '</div></li>';
     }
-    var main = RECOMMENDED.filter(function (id) { return DEST_BY_ID[id].order; }).map(function (id) { return row(DEST_BY_ID[id]); }).join('');
+    var main = RECOMMENDED.map(function (id) { return row(DEST_BY_ID[id]); }).join('');
     return '<ol class="dest-list">' + main + '</ol>' +
       '<p class="list-subhead">Advanced · not part of normal route</p>' +
       '<ul class="dest-list">' + row(DEST_BY_ID.recovery) + '</ul>';
@@ -1752,7 +1759,7 @@ dialog.confirm-dialog::backdrop { background: rgba(11,18,32,.75); }
           '<p class="big-pct">' + pct + '% <span class="micro muted">complete</span></p>' +
           '<p>' + c.completed + ' of 8 completed · ' + c.visited + ' visited</p>' +
           '<div class="progress-bar" role="progressbar" aria-label="Destinations completed" aria-valuemin="0" aria-valuemax="8" aria-valuenow="' + c.completed + '" aria-valuetext="' + c.completed + ' of 8 completed, ' + c.visited + ' visited"><span style="width:' + pct + '%"></span><span class="visited-seg" style="width:' + (c.visited / 8 * 100) + '%"></span></div>' +
-          '<div>' + (cont ? '<a class="btn btn-primary" href="#/dest/' + cont.id + '">Continue: ' + esc(cont.name) + ' ' + icon('arrowRight') + '</a>' : '<a class="btn btn-primary" href="#/dest/debrief">Review Mission Debrief ' + icon('arrowRight') + '</a>') + '</div>' +
+          '<div>' + (cont ? '<a class="btn btn-primary" href="#/dest/' + cont.id + '">Continue: ' + esc(cont.name) + ' ' + icon('arrowRight') + '</a>' : '<p class="route-complete" role="status">' + icon('stDone') + 'Recommended route complete (7 of 7).</p><a class="btn btn-primary" href="#/dest/debrief">Review Mission Debrief ' + icon('arrowRight') + '</a>') + '</div>' +
           (Progress.isAvailable() ? '' : '<p class="storage-note">Progress can\'t be saved in this browser; it will reset when you close the page.</p>') +
         '</section>' +
         '<section aria-labelledby="list-title"><h2 id="list-title" style="font-size:1.25rem;margin-bottom:12px">Destinations</h2>' + destListHTML(false) + '</section>' +
