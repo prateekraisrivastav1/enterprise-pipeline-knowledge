@@ -146,7 +146,7 @@ The sources do not establish these. Show them as "to confirm with the team" and 
 ### 6.1 Structure and layout
 
 - A single-page application with four main areas: **Mission Map**, **Architecture**, **Pipeline Catalogue** and **My Progress**. Learning destinations and guided scenarios open within the same application.
-- Persistent navigation on every screen: `MISSION MAP | ARCHITECTURE | PIPELINE CATALOGUE | MY PROGRESS`, with the current area highlighted. This replaces the earlier `CURRENT MISSION | PROGRESS` labels (see §12).
+- Persistent navigation on every screen (approved): `MISSION MAP | ARCHITECTURE | PIPELINE CATALOGUE | MY PROGRESS`, with the current area highlighted. This replaces the earlier `CURRENT MISSION | PROGRESS` labels used in Checkpoint 2 and the current prototype.
 - Navigating between areas never resets saved progress, the current walkthrough step or simulation choices.
 - A consistent three-part layout: persistent navigation at the top, the main visual learning area in the centre, and an explanation panel at the side that moves below the visual on smaller screens.
 
@@ -165,13 +165,13 @@ The sources do not establish these. Show them as "to confirm with the team" and 
 - A recommended guided route for first-time learners; guidance is recommended, not enforced.
 - Show current location and progress.
 
-Destinations specified in Checkpoint 3 and the brief:
+The approved nine destinations, as specified in Checkpoint 3 and the brief:
 
 1. **Command Base — Start Here** — introduce the Academy, the story and how to navigate.
 2. **Change Outpost** — prepare the fictional change and understand the artefacts being updated.
 3. **Validation Checkpoint** — PR validation and what it does and does not do.
 4. **CI & Artifact Factory** — post-merge packaging and Cloudsmith storage.
-5. **Deployment Control** — deployment inputs and preparation before environment deployment. *(Deferred in the current prototype; see §12.)*
+5. **Deployment Control** — deployment inputs and preparation before environment deployment. *(Approved; not yet built in the current eight-destination prototype, which predates this decision.)*
 6. **UAT Zone** — UAT deployment, and pipeline success versus human testing and acceptance.
 7. **PROD Zone** — the separately initiated production release.
 8. **Recovery & Incident Control** — separate advanced side destination for recovery concepts; not part of the normal route or the recommended sequence.
@@ -201,7 +201,7 @@ Destination title and purpose → story moment → **In simple terms** (default)
 ### 7.4 Teaching format
 
 - Combine visual teaching with concise explanation: process visuals, simplified realistic artefacts (PR, SQL/view change, JS7 workflow, Power BI report, package contents, versions, before/after), and outcome visuals (success, failure, skipped, warning, partial) where they explain actual system behaviour. Do not default to raw file contents.
-- Four consistent activity labels: **AUTOMATED** (azure), **HUMAN ACTION** (amber), **DECISION / APPROVAL** (violet), **OUTCOME** (teal).
+- Four agreed activity labels and colours: **AUTOMATED** (azure), **HUMAN ACTION** (amber), **DECISION / APPROVAL** (violet), **OUTCOME** (teal). Activity colours are separate from environment identity (UAT teal, PROD violet). Always show activity types and environments with explicit text labels and distinct icons so a learner cannot confuse UAT/PROD with an activity type.
 - Inline definitions and a searchable glossary in very simple wording.
 - Lightweight interactions only where they clarify a concept; avoid frequent decisions or exam-like interaction.
 
@@ -281,12 +281,14 @@ Use the approved palette:
 | Base background | `#0B1220` |
 | Panels | `#151F32` |
 | Elevated panels | `#24334A` |
-| Primary accent / CI / AUTOMATED | `#38BDF8` |
-| UAT / success / OUTCOME | `#2DD4BF` |
-| PROD / artifact / DECISION–APPROVAL | `#A78BFA` |
-| Approvals and manual action (Checkpoint 2) / HUMAN ACTION (Checkpoint 3) | `#FBBF24` |
+| Primary accent / CI · activity label AUTOMATED | `#38BDF8` |
+| UAT environment / success · activity label OUTCOME | `#2DD4BF` |
+| PROD environment / artifact · activity label DECISION / APPROVAL | `#A78BFA` |
+| Manual action · activity label HUMAN ACTION | `#FBBF24` |
 | Failure | `#F87171` |
 | Muted / pending | `#94A3B8` |
+
+Because teal and violet serve both an environment and an activity label, never use colour alone to identify either. UAT and PROD always carry their environment name and icon; activity types always carry their text label and icon.
 
 Design requirements:
 
@@ -323,14 +325,19 @@ Out of scope unless the owner changes the specifications: role-specific learning
 
 Raise these with the project owner before implementing the affected area. Do not resolve them independently.
 
-1. **Deployment Control.** Checkpoints 1 and 3 and the brief specify nine destinations, including Deployment Control. Checkpoint 2 and the current prototype use eight, because the owner deferred Deployment Control for the Checkpoint 2 phase. Confirm that it is now reinstated before adding it.
-2. **Progress denominator.** Checkpoint 5 asks for the destination count to match the Mission Map inventory. Confirm whether it is nine (or eight while Deployment Control is deferred), and whether Command Base, Recovery and Mission Debrief count. Earlier owner decision: Recovery counts toward progress.
-3. **"Required learning journey"** in the Deployment Academy Graduate badge is not defined beyond the three guided scenarios.
-4. **Navigation labels.** Checkpoint 2 and Checkpoint 3 §4 list `Current Mission` and `Progress`; Checkpoint 5 and the brief specify `Pipeline Catalogue` and `My Progress`. This file follows Checkpoint 5, which owns navigation per the brief; Checkpoint 3 §14 says Checkpoint 2 governs navigation. Confirm.
-5. **Activity-label colours.** Checkpoint 3 uses violet for DECISION / APPROVAL and teal for OUTCOME, while Checkpoint 2 uses violet for PROD/artifact, teal for UAT/success and amber for approvals. Text labels must disambiguate; confirm the intended colour for approval gates.
-6. **Shared templates.** Checkpoint 4 requires templates to be explained in context, but the referenced templates (`templates/schemachange-deploy.yaml`, `templates/js7-deploy.yaml`, `templates/datafiles-deploy.yaml`, `templates/powerbi-deploy.yaml`, and `bricks/security-scan.yml@goldenbricks`) are not in the repository. Describe only what the calling YAML shows until the template sources are supplied.
-7. **Recovery destination content.** Checkpoint 3 allows failure and partial-outcome visuals in explanatory content, while Checkpoint 4 limits the simulator to successful runs. Confirm the intended depth of the Recovery & Incident Control destination.
-8. The runbook discrepancies in `docs/runbook-yaml-discrepancies.md` remain open with the runbook owner.
+### 12.1 Resolved by the project owner
+
+- **Deployment Control** is an approved destination in the nine-destination Mission Map (§6.3).
+- **Persistent navigation** is approved as `MISSION MAP | ARCHITECTURE | PIPELINE CATALOGUE | MY PROGRESS` (§6.1).
+- **Activity labels and colours** are agreed: AUTOMATED (azure), HUMAN ACTION (amber), DECISION / APPROVAL (violet), OUTCOME (teal). Keep them distinct from environment identity with explicit labels and icons (§7.4, §10).
+- **Recovery & Incident Control vs the Pipeline Simulator** are not contradictory. The Recovery & Incident Control learning destination may explain failure, partial deployment and recovery concepts. The Pipeline Simulator remains restricted to successful simulated runs, including the successful run of the PROD revert pipeline.
+
+### 12.2 Still open
+
+1. **Progress denominator.** Checkpoint 5 asks for the destination count to match the Mission Map inventory. Recovery & Incident Control counts as an explored destination, as previously agreed. Still to confirm: whether Command Base and Mission Debrief count.
+2. **"Required learning journey"** in the Deployment Academy Graduate badge is not defined beyond the three guided scenarios. Confirm the completion criteria.
+3. **Shared templates.** Checkpoint 4 requires templates to be explained in context, but the referenced templates (`templates/schemachange-deploy.yaml`, `templates/js7-deploy.yaml`, `templates/datafiles-deploy.yaml`, `templates/powerbi-deploy.yaml`, and `bricks/security-scan.yml@goldenbricks`) are not in the repository. Describe only what the calling YAML shows until the template sources are supplied; do not invent template behaviour.
+4. The runbook discrepancies in `docs/runbook-yaml-discrepancies.md` remain open with the runbook owner.
 
 ## 13. Agent Responsibilities and Collaboration
 
