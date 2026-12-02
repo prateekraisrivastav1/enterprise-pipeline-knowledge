@@ -121,6 +121,26 @@ const nav = async (p, h) => { await p.evaluate(x => { location.hash = x; }, h); 
   ok(/^0%/.test(await page.locator('#header-meter-text').innerText()), 'confirm resets progress to 0%');
   await ctx.close();
 
+  console.log('Regression checks from the reviews');
+  ({ ctx, page } = await fresh(browser));
+  await page.goto(FILE + '#/map'); await page.waitForTimeout(100);
+  await nav(page, '#/walk/prod/done');
+  s = await state(page);
+  ok(!(s && s.scenarios && s.scenarios.prod && s.scenarios.prod.completed), 'opening the done address does not record completion');
+  ok(/not finished yet/i.test(await page.locator('#main').innerText()), 'done address explains the walkthrough is not finished');
+  await page.goto('about:blank'); await page.goto(FILE + '#/architecture?route=%E0'); await page.waitForTimeout(150);
+  ok((await page.locator('#main').innerText()).length > 50, 'a malformed address still renders a screen');
+  await nav(page, '#/map');
+  ok((await page.locator('#main').innerText()).length > 50, 'navigation works after a malformed address');
+  const p2 = await ctx.newPage(); await p2.goto(FILE + '#/progress'); await p2.waitForTimeout(150);
+  await nav(page, '#/dest/validation'); await page.locator('[data-action="toggle-explored"]').first().click(); await page.waitForTimeout(150);
+  await p2.waitForTimeout(150);
+  await p2.locator('[data-action="progress-reset"]').first().click(); await p2.waitForTimeout(80);
+  await p2.locator('#app-dialog-confirm').click(); await p2.waitForTimeout(300);
+  await nav(page, '#/map'); await page.waitForTimeout(200);
+  ok(/^0%/.test(await page.locator('#header-meter-text').innerText()), 'a reset in another tab is not undone by this tab');
+  await ctx.close();
+
   console.log('Legacy migration');
   ({ ctx, page } = await fresh(browser));
   await page.goto(FILE + '#/map');

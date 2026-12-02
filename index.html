@@ -154,7 +154,7 @@ main:focus { outline: none; }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-bottom: var(--s3); }
 .crumbs ol { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2); font-size: .875rem; }
 .crumbs li { margin: 0; display: flex; align-items: center; gap: var(--s2); }
-.crumbs li + li::before { content: "/"; color: var(--muted); }
+.crumbs li:not(:last-child)::after { content: "/"; color: var(--muted); }
 .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
 .back-link { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; font-size: .875rem; font-weight: 600; text-decoration: none; }
 
@@ -295,6 +295,7 @@ table.data th { color: var(--muted); font-size: .75rem; text-transform: uppercas
 .cap-adv rect { stroke: var(--muted); stroke-dasharray: 4 3; } .cap-adv text { fill: var(--muted); }
 .cap-inputs text { fill: var(--muted); font-size: 12.5px; }
 .map-node { cursor: pointer; }
+.mission-map[aria-hidden] .map-node { cursor: default; pointer-events: none; }
 .map-node:focus, .map-node:focus-visible { outline: none; box-shadow: none; }
 .map-node .node-hit { fill: transparent; }
 .map-node .node-halo { fill: none; stroke: var(--node-accent); stroke-opacity: .3; stroke-width: 1; }
@@ -506,8 +507,8 @@ table.data th { color: var(--muted); font-size: .75rem; text-transform: uppercas
 .mini-flow { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .mini-flow li { margin: 0; display: flex; align-items: center; gap: var(--s2); }
 .mini-flow li + li::before { content: "›"; color: var(--muted); font-weight: 700; }
-.mini-flow .mf { padding: 4px 10px; border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--bg); font-size: .8125rem; font-weight: 600; }
-.mini-flow .mf.now { border-color: var(--text-strong); color: var(--text-strong); box-shadow: 0 0 0 2px rgba(248,250,252,.15); }
+.mini-flow .mf { padding: 4px 6px; border-radius: var(--radius-s); border: 1px solid transparent; font-size: .8125rem; font-weight: 500; color: var(--text); }
+.mini-flow .mf.now { border-color: var(--text-strong); color: var(--text-strong); font-weight: 800; padding: 4px 10px; }
 .mini-flow .mf.done { color: var(--muted); }
 .comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s3); }
 .comp { border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--s3); background: var(--bg); display: grid; gap: 4px; }
@@ -541,6 +542,7 @@ table.data th { color: var(--muted); font-size: .75rem; text-transform: uppercas
 .toggle { display: grid; grid-template-columns: auto 1fr; gap: var(--s3); align-items: center; min-height: 44px; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel); cursor: pointer; }
 .toggle:hover { border-color: var(--accent); }
 .toggle input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+.toggle > span { min-width: 0; overflow-wrap: anywhere; }
 .toggle .t-sub { display: block; font-size: .8125rem; color: var(--muted); }
 .impact { border-left: 3px solid var(--uat); }
 .relation { font-size: .875rem; padding: var(--s3); border: 1px dashed var(--line); border-radius: var(--radius-s); }
@@ -568,7 +570,10 @@ table.data th { color: var(--muted); font-size: .75rem; text-transform: uppercas
 .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s4); }
 .pipe-card { display: grid; gap: var(--s3); align-content: start; padding: var(--s5); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l); }
 .pipe-card .fname { font-family: var(--mono); font-size: .875rem; color: var(--text-strong); font-weight: 700; overflow-wrap: anywhere; }
-.pipe-card .btn-row { margin-top: var(--s2); }
+.pipe-card { grid-template-rows: auto; }
+.pipe-card > .btn-row { margin-top: auto; padding-top: var(--s2); }
+.pipe-card { display: flex; flex-direction: column; }
+.map-overview-note { display: none; text-align: center; margin: var(--s2) 0 0; }
 .sim-stages { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s2); }
 .sim-stages > li { margin: 0; }
 .sim-stage { display: grid; grid-template-columns: 30px 1fr auto; gap: var(--s3); align-items: center; padding: var(--s3); border: 1px solid var(--line); border-left: 4px solid var(--stage-act, var(--line)); border-radius: var(--radius-m); background: var(--panel); transition: background var(--dur), border-color var(--dur); }
@@ -699,13 +704,13 @@ dialog.app-dialog::backdrop { background: rgba(11,18,32,.75); }
 }
 @media (max-width: 599px) {
   .brand-text { display: none; }
-  .primary-nav .nav-long { display: none; }
-  .primary-nav .nav-short { display: inline; }
+  .primary-nav a { padding: 0 var(--s2); letter-spacing: .03em; white-space: normal; line-height: 1.2; font-size: .6875rem; }
   .util-btn .util-label { display: none; }
   .map-node .node-label, .map-node .node-chip, .map-cap, .beacon-flag, .map-node .num-badge, .map-node .status-badge, .map-node .node-pin { display: none; }
   .map-node .node-glyph { display: none; }
   .map-node .num-center { display: inline; }
   .cat-grid { grid-template-columns: minmax(0, 1fr); }
+  .map-overview-note { display: block; }
   .kv { grid-template-columns: minmax(0, 1fr); }
   .kv dd { margin-bottom: var(--s2); }
 }
@@ -982,7 +987,7 @@ DA.DESTINATIONS = [
   },
   {
     id: 'deployment-control', num: '5', name: 'Deployment Control', glyph: 'tower', accent: 'accent', shape: 'hex',
-    map: { cx: 835, cy: 350, r: 42, lines: ['Deployment', 'Control'], pos: 'below' },
+    map: { cx: 880, cy: 350, r: 42, lines: ['Deployment', 'Control'], pos: 'below' },
     purpose: 'Compare the inputs and preparation of two separate pipelines before each deploys to its environment.',
     story: 'The `AIST-1234-PR-456` bundle is stored. Two separate pipelines can read it later: the UAT pipeline and the PROD pipeline. Each has its own inputs and does its own preparation.',
     simple: [
@@ -1071,8 +1076,8 @@ DA.DESTINATIONS = [
       'If you suspect a production problem: stop. Do not retry or revert on your own. Follow the team\'s support and escalation process.'
     ],
     technical: [
-      '`actuarial-it-prod-revert.yaml`: manual only. Inputs: `jiraStory` (required), `prNumber` (blank means "use the first PR\'s before-pr", the state before the story), `revertScope` `SELECTED` (default) or `ALL` (all modified and removed files from the chosen before-pr), `filesToRevert`, `dryRunOnly` (default `true`).',
-      'Stages: `Identify` (downloads the story\'s Snowflake bundles, tags them `devx_PROD`, classifies files as modified, new or removed, and fails if none can be reverted) → `Prepare` (DEV → PROD transform and sort) → `DryRun` (always) → `DeployRevert`.',
+      '`actuarial-it-prod-revert.yaml`: manual only. Inputs: `jiraStory` (required), `prNumber` (blank uses the first PR\'s before-pr and the last PR\'s after-pr; the file header calls this the state before the story, but the first PR\'s before-pr only holds files that PR changed, so files first changed by a later PR are reported as new), `revertScope` `SELECTED` (default) or `ALL` (all modified and removed files from the chosen before-pr), `filesToRevert`, `dryRunOnly` (default `true`).',
+      'Stages: `Identify` (downloads the story\'s bundles, tags them `devx_PROD`, uses their Snowflake content, classifies files as modified, new or removed, and fails if none can be reverted) → `Prepare` (DEV → PROD transform and sort) → `DryRun` (on every run, including dry-run-only, once Identify and Prepare succeed) → `DeployRevert`.',
       '`DeployRevert` is a deployment job on environment `PROD`. It runs only if the dry run succeeded and `dryRunOnly` is false. It deploys with schemachange, records the revert in Snowflake and, if anything changed, updates the `prod` branch. It creates no tag.',
       'The R__-only limit is stated in the pipeline\'s header comment; the code does not filter out V__ files. New files are reported as needing a manual DROP.'
     ],
@@ -1209,7 +1214,7 @@ DA.STAGES = [
     trigger: 'Manual only.', inputs: 'Story, optional PR, scope, files to revert, dry run only (default on).', outputs: 'A revert run.', next: 'Identify files.',
     source: '`actuarial-it-prod-revert.yaml` · parameters', confirm: 'whoRuns' },
   { id: 'rev-identify', route: 'recovery', act: 'auto', label: 'Identify files',
-    purpose: 'Downloads the story\'s Snowflake bundles (tagging them PROD), compares before and after, and selects modified or removed files to revert.',
+    purpose: 'Downloads the story\'s bundles (tagging them devx_PROD), uses their Snowflake content, compares before and after, and selects modified or removed files to revert.',
     trigger: 'Start of the run.', inputs: 'Story, PR, scope and file list.', outputs: 'The files to revert. New files are listed as needing a manual DROP.',
     next: 'Prepare the revert package.', source: '`actuarial-it-prod-revert.yaml` · stage `Identify`', confirm: 'manualDrop' },
   { id: 'rev-prepare', route: 'recovery', act: 'auto', label: 'Prepare revert package',
@@ -1256,7 +1261,7 @@ DA.GLOSSARY = [
   { id: 'exclusion', term: 'File exclusion', def: 'A PROD run setting listing file name patterns to leave out of the release. They are removed while the bundles are combined.' },
   { id: 'consolidation', term: 'Consolidation', def: 'Combining several bundles into one release package. If two PRs changed the same file, the higher PR number wins.' },
   { id: 'prod-branch', term: 'Prod branch & release tag', def: 'After a successful PROD deployment, files from components that succeeded are committed to the prod branch. If anything changed, the release is tagged release/<release number>.' },
-  { id: 'tagging', term: 'Bundle tag (devx_SYST / devx_PROD)', def: 'A label added to a bundle in Cloudsmith when a pipeline downloads it. It means "fetched for this environment", not "deployed".' },
+  { id: 'tagging', term: 'Bundle tag (devx_SYST / devx_PROD)', def: 'A label added to a bundle in Cloudsmith when a pipeline downloads it, before any approval or deployment. The runbook describes tags as marking deployed bundles, so what the tag is meant to signify is to confirm with the team.' },
   { id: 'partial-deployment', term: 'Partial deployment', def: 'Two meanings: Snowflake applied only some of its files, or some components succeeded while others did not.' },
   { id: 'succeeded-issues', term: 'Succeeded with issues', def: 'A result that finished but reported a warning. What it means for each component is to confirm with the team.' },
   { id: 'revert', term: 'Revert pipeline', def: 'A separate recovery pipeline that puts back earlier versions of some Snowflake objects. Not a universal rollback.' },
@@ -1545,7 +1550,7 @@ DA.PIPELINES = [
     stages: [
       { act: 'auto', name: 'Prepare SonarQube analysis', explain: 'Sets up code-quality analysis for the PR.', tmpl: 'Uses a shared SonarQube template (not in this training pack).' },
       { act: 'auto', name: 'Validate changed JSON files', explain: 'Checks that changed JSON files, such as JS7 workflows, are valid.' },
-      { act: 'auto', name: 'Check file types', explain: 'Makes sure only SQL files are added to the Snowflake folders.' },
+      { act: 'auto', name: 'Check file types', explain: 'Makes sure only SQL files are added to the Snowflake folders and the `sql queries/` folder.' },
       { act: 'auto', name: 'Check naming convention', explain: 'Checks Snowflake file names start with R__, V…__, schema_ or db_.' },
       { act: 'auto', name: 'Check no environment-specific folders', explain: 'Looks across the repository for folder names containing dev, uat or prod.' },
       { act: 'auto', name: 'Check no environment tokens in file names', explain: 'Checks the database part of Snowflake file names uses the env placeholder.' },
@@ -1613,7 +1618,7 @@ DA.PIPELINES = [
       { act: 'auto', name: 'Deploy JS7', comp: 'js7', cond: 'content & switched on', parallel: true, explain: 'Deploys the JS7 workflow to PROD.', tmpl: 'Uses the JS7 deploy template.' },
       { act: 'auto', name: 'Deploy Data Files', comp: 'datafiles', cond: 'content & switched on', parallel: true, explain: 'Copies the data files to the PROD server.', tmpl: 'Uses the data-files deploy template.' },
       { act: 'auto', name: 'Deploy Power BI', comp: 'powerbi', cond: 'content & switched on', parallel: true, explain: 'Publishes the Power BI report to PROD.', tmpl: 'Uses the Power BI deploy template.' },
-      { act: 'outcome', name: 'Merge to prod branch', cond: '≥1 component succeeded', mergeStage: true, explain: 'Commits files from the components that succeeded to the prod branch and, because something changed, tags release/TRAIN-2026.12.' }
+      { act: 'auto', name: 'Merge to prod branch', cond: '≥1 component succeeded', mergeStage: true, explain: 'Commits files from the components that succeeded to the prod branch and, because something changed, tags release/TRAIN-2026.12.' }
     ],
     result: { title: 'PROD release run succeeded', body: 'The selected components were deployed to PROD (simulated). Their files were committed to the prod branch and the release was tagged. This is not business acceptance or operational sign-off.' },
     tech: ['Manual only. No pipeline resource, so nothing links it to a UAT run.', 'There is no deployment summary stage in this pipeline.', 'Approval environment: `PROD`; skipped with `dryRunOnly`.'],
@@ -1622,12 +1627,12 @@ DA.PIPELINES = [
     purpose: 'Puts back earlier versions of some Snowflake objects in PROD, using the "before" content of a story\'s bundles.',
     when: 'Only when a person starts it manually, as part of the team\'s recovery process.',
     place: 'Recovery · not part of the normal route · Snowflake only · not a universal rollback.',
-    activities: ['Download the story\'s Snowflake bundles and pick files to revert', 'Transform to PROD and sort', 'Dry run the revert', 'Deploy the revert (only if "dry run only" is off)'],
+    activities: ['Download the story\'s bundles and pick Snowflake files to revert', 'Transform to PROD and sort', 'Dry run the revert', 'Deploy the revert (only if "dry run only" is off)'],
     outcome: 'With the default settings: a validated revert package and a successful dry run. Nothing is deployed.',
     banner: 'Recovery pipeline: never run outside the team\'s process. This simulation shows its default run, which is a dry run only.',
     stages: [
       { act: 'human', name: 'Manual revert run', explain: 'A person starts the revert for AIST-1234 with the default settings: selected files, dry run only.' },
-      { act: 'auto', name: 'Download before-pr & identify files', explain: 'Downloads the story\'s Snowflake bundles (tagging them devx_PROD), compares before and after, and selects modified or removed files. New files would need a manual DROP.' },
+      { act: 'auto', name: 'Download before-pr & identify files', explain: 'Downloads the story\'s bundles (tagging them devx_PROD), uses their Snowflake content, compares before and after, and selects modified or removed files. New files would need a manual DROP.' },
       { act: 'auto', name: 'Transform & sort revert package', explain: 'Swaps DEV settings for PROD and sorts the files.' },
       { act: 'auto', name: 'Dry run validation', explain: 'Checks the revert would apply, without applying it.', tmpl: 'Uses the schemachange deploy template (not in this training pack).' },
       { act: 'auto', name: 'Deploy revert to PROD', skipDefault: true, cond: 'not dry run only', explain: 'Skipped: "dry run only" is on by default, so nothing is deployed.' }
@@ -1648,7 +1653,7 @@ DA.PIPELINES = [
       { act: 'auto', name: 'Upload each PR bundle to Cloudsmith', skipDefault: true, cond: 'upload option on', explain: 'Skipped: the "Upload generated bundles to Cloudsmith" option is off by default.' }
     ],
     result: { title: 'Test bundles published', body: 'Test bundles for AIST-1234 are available as pipeline artifacts for review (simulated). Nothing was uploaded to Cloudsmith and nothing was deployed.' },
-    tech: ['`uploadToCloudsmith` defaults to `false`. When it is on, bundles use the same package name and version scheme as real packaging bundles (raised with the pipeline owner).', 'The file\'s header comment says it never uploads; the configuration allows an optional upload (discrepancy register item i).'] },
+    tech: ['`uploadToCloudsmith` defaults to `false`. When it is on, bundles use the same package name and version scheme as real packaging bundles (discrepancy register item i).', 'The file\'s header comment says it never uploads; the configuration allows an optional upload (discrepancy register item i).'] },
   { id: 'cd-skeleton', file: 'azure-pipeline-CD.yaml', group: 'support', title: 'Generic CD skeleton', skeleton: true,
     purpose: 'A generic template skeleton. It downloads and extracts files in three stages; its deployment steps are placeholders, so it deploys nothing.',
     when: 'It declares an automatic trigger when a pipeline called actuarial-it-snowflake-azure-pipeline-CI completes on main (tags v-*). Whether it is registered or active is not known.',
@@ -1829,7 +1834,7 @@ DA.PIPELINES = [
     }
     function blank() {
       return {
-        v: 2, rev: 0, resetAt: Date.now(),
+        v: 2, rev: 0, resetAt: 0,
         briefingSeen: false, briefingStep: 0,
         position: null,
         dest: {},
@@ -1844,6 +1849,17 @@ DA.PIPELINES = [
     var loadIssue = null; // 'corrupt' | 'migrated' | null
 
     /** Validate and normalise anything read from storage. Throws if unusable. */
+    function isStr(x) { return typeof x === 'string'; }
+    /** Workspace options: only known keys and value types are accepted. */
+    function normOpts(o) {
+      var out = {};
+      if (!o || typeof o !== 'object') return out;
+      if (typeof o.undoPR === 'boolean') out.undoPR = o.undoPR;
+      if (typeof o.js7cal === 'boolean') out.js7cal = o.js7cal;
+      if (o.env === 'DEV' || o.env === 'UAT' || o.env === 'PROD') out.env = o.env;
+      if (o.comps && typeof o.comps === 'object') { out.comps = {}; Object.keys(o.comps).forEach(function (k) { if (typeof o.comps[k] === 'boolean') out.comps[k] = o.comps[k]; }); }
+      return out;
+    }
     function normalise(raw) {
       if (!raw || typeof raw !== 'object' || raw.v !== 2) throw new Error('bad shape');
       var s = blank();
@@ -1852,7 +1868,7 @@ DA.PIPELINES = [
       s.briefingSeen = !!raw.briefingSeen;
       s.briefingStep = Math.max(0, Math.min(DA.BRIEFING.length - 1, parseInt(raw.briefingStep, 10) || 0));
       if (raw.position && typeof raw.position.route === 'string' && raw.position.route.charAt(0) === '#') s.position = { route: raw.position.route.slice(0, 200), at: raw.position.at || null };
-      Object.keys(raw.dest || {}).forEach(function (id) { if (DEST[id]) s.dest[id] = { explored: !!(raw.dest[id] && raw.dest[id].explored) }; });
+      Object.keys(raw.dest || {}).forEach(function (id) { if (DEST[id]) s.dest[id] = { explored: !!(raw.dest[id] && raw.dest[id].explored), at: (raw.dest[id] && typeof raw.dest[id].at === 'number') ? raw.dest[id].at : 0 }; });
       Object.keys(s.scenarios).forEach(function (id) {
         var r = raw.scenarios && raw.scenarios[id];
         if (r) {
@@ -1864,7 +1880,7 @@ DA.PIPELINES = [
       if (raw.workspaces && typeof raw.workspaces === 'object') {
         Object.keys(s.workspaces).forEach(function (id) {
           var w = raw.workspaces[id];
-          if (w && typeof w === 'object') s.workspaces[id] = { added: Array.isArray(w.added) ? w.added.filter(String) : [], removed: Array.isArray(w.removed) ? w.removed.filter(String) : [], opts: (w.opts && typeof w.opts === 'object') ? w.opts : {} };
+          if (w && typeof w === 'object') s.workspaces[id] = { added: Array.isArray(w.added) ? w.added.filter(isStr) : [], removed: Array.isArray(w.removed) ? w.removed.filter(isStr) : [], opts: normOpts(w.opts) };
         });
       }
       if (raw.deploy && typeof raw.deploy === 'object') {
@@ -1935,14 +1951,15 @@ DA.PIPELINES = [
     function mergeFrom(other) {
       if (other.resetAt > state.resetAt) {
         // The other tab reset the Academy after we loaded: adopt its state.
-        var pos = null;
-        state = other; state.position = state.position || pos;
+        state = other;
         return;
       }
       if (other.resetAt < state.resetAt) return; // ours is the newer reset
       state.briefingSeen = state.briefingSeen || other.briefingSeen;
       Object.keys(other.dest).forEach(function (id) {
-        if (other.dest[id].explored && !(state.dest[id] && state.dest[id].explored)) state.dest[id] = { explored: true };
+        // Latest explicit change wins, so marking and un-marking both survive across tabs.
+        var mine = state.dest[id], theirs = other.dest[id];
+        if (!mine || (theirs.at || 0) > (mine.at || 0)) state.dest[id] = { explored: !!theirs.explored, at: theirs.at || 0 };
       });
       Object.keys(other.scenarios).forEach(function (id) {
         if (other.scenarios[id].completed && !state.scenarios[id].completed) {
@@ -1963,7 +1980,7 @@ DA.PIPELINES = [
         state.updatedAt = new Date().toISOString();
         ls.setItem(CFG.storageKey, JSON.stringify(state));
       } catch (e) {
-        if (!saveFailedNotified) { saveFailedNotified = true; Notices.add({ id: 'save-failed', kind: 'warn', text: 'Your progress could not be saved in this browser just now. It is kept while this page stays open.' }); }
+        if (!saveFailedNotified && typeof Notices !== 'undefined' && Notices) { saveFailedNotified = true; Notices.add({ id: 'save-failed', kind: 'warn', text: 'Your progress could not be saved in this browser just now. It is kept while this page stays open.' }); }
       }
     }
     var saveFailedNotified = false;
@@ -2085,9 +2102,11 @@ DA.PIPELINES = [
       }).join('') + '</dl>' : '<p>No terms match. Try a shorter word.</p>' };
     }
     function open(focusTerm) {
-      Popover.close(true);
       if (openEl) return;
-      returnFocus = document.activeElement;
+      var pop = Popover.trigger ? Popover.trigger() : null;
+      returnFocus = (pop && document.body.contains(pop)) ? pop : document.activeElement;
+      Popover.close(true);
+      if (!returnFocus || returnFocus === document.body || !document.body.contains(returnFocus)) returnFocus = $('.header-utils [data-action="glossary-open"]');
       var r = itemsHTML('');
       $('#drawer-root').innerHTML = '<div class="drawer-backdrop" data-action="glossary-close"></div>' +
         '<div class="drawer" role="dialog" aria-modal="true" aria-labelledby="gloss-title">' +
@@ -2117,7 +2136,7 @@ DA.PIPELINES = [
     }
     document.addEventListener('keydown', function (e) {
       if (!openEl) return;
-      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
       if (e.key === 'Tab') {
         var f = $all('button, input', openEl).filter(function (x) { return !x.disabled; });
         if (!f.length) return;
@@ -2162,7 +2181,7 @@ DA.PIPELINES = [
     document.addEventListener('click', function (e) {
       if (cur && !e.target.closest('.popover') && !e.target.closest('[data-action="term"]')) close(true);
     });
-    return { open: open, close: close };
+    return { open: open, close: close, trigger: function () { return cur ? trigger : null; } };
   })();
 
   /* ===== PROGRESS MODEL (CLAUDE.md §9; open decisions read from CFG) ===== */
@@ -2227,10 +2246,11 @@ DA.PIPELINES = [
   /* ===== ROUTER & VIEW LIFECYCLE ========================================= */
   // A view is { title, nav, sub, html, mount(), unmount(), resumable }.
   var current = null, firstRender = true;
+  function safeDecode(x) { try { return decodeURIComponent(x); } catch (e) { return ''; } }
   function parseHash() {
     var h = (location.hash || '').replace(/^#/, '');
     var q = h.indexOf('?'), path = q >= 0 ? h.slice(0, q) : h, params = {};
-    if (q >= 0) h.slice(q + 1).split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) params[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || ''); });
+    if (q >= 0) h.slice(q + 1).split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) params[safeDecode(p[0])] = safeDecode(p[1] || ''); });
     var parts = path.split('/').filter(Boolean);
     return { parts: parts, params: params, raw: '#' + (h || '/map') };
   }
@@ -2258,7 +2278,8 @@ DA.PIPELINES = [
     var route = parseHash();
     if (current && current.unmount) { try { current.unmount(); } catch (e) { /* keep navigating */ } }
     Popover.close(true);
-    var view = resolveView(route);
+    var view;
+    try { view = resolveView(route); } catch (e) { view = VIEWS.notfound(); }
     current = view;
     var main = $('#main');
     main.innerHTML = view.html;
@@ -2266,7 +2287,7 @@ DA.PIPELINES = [
     setActiveNav(view.nav, view.sub);
     updateHeaderMeter();
     if (view.resumable) Store.update(function (s) { s.position = { route: route.raw, at: new Date().toISOString() }; });
-    if (view.mount) view.mount(main);
+    if (view.mount) { try { view.mount(main); } catch (e) { /* keep the screen usable */ } }
     if (!opts.keepFocus) {
       if (!firstRender) { window.scrollTo(0, 0); focusHeading(); }
     }
@@ -2284,7 +2305,7 @@ DA.PIPELINES = [
   ];
   function renderNav() {
     $('#nav-list').innerHTML = NAV.map(function (n) {
-      return '<li><a href="' + n.href + '" data-nav="' + n.key + '">' + icon(n.icon) + '<span class="nav-long">' + esc(n.label) + '</span><span class="nav-short" aria-hidden="true">' + esc(n.short) + '</span></a></li>';
+      return '<li><a href="' + n.href + '" data-nav="' + n.key + '">' + icon(n.icon) + '<span class="nav-long">' + esc(n.label) + '</span></a></li>';
     }).join('');
   }
   function setActiveNav(key, sub) {
@@ -2471,6 +2492,7 @@ DA.PIPELINES = [
         '<marker id="arw-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#38BDF8" stroke-width="2"/></marker>' +
         '<marker id="arw-uat" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#2DD4BF" stroke-width="2"/></marker>' +
         '<marker id="arw-prod" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#A78BFA" stroke-width="2"/></marker>' +
+      '<marker id="arw-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#94A3B8" stroke-width="2"/></marker>' +
       '</defs>' +
       '<g aria-hidden="true">' +
         '<rect width="1200" height="740" fill="#0B1220"/><rect width="1200" height="740" fill="url(#grid-minor)"/><rect width="1200" height="740" fill="url(#grid-major)"/>' +
@@ -2490,11 +2512,11 @@ DA.PIPELINES = [
         '<path class="route-glow route-prod" d="M693 350 C790 350 800 525 950 525"/>' +
         '<path class="route-line route-uat' + draw + '" pathLength="1" d="M693 350 C790 350 800 175 946 175" marker-end="url(#arw-uat)"/>' +
         '<path class="route-line route-prod' + draw + '" pathLength="1" d="M693 350 C790 350 800 525 946 525" marker-end="url(#arw-prod)"/>' +
-        '<path class="route-inputs" d="M862 318 C900 290 930 250 962 222"/>' +
-        '<path class="route-inputs" d="M862 382 C900 410 930 450 962 478"/>' +
-        '<g class="map-cap cap-inputs"><text x="930" y="300" text-anchor="middle">UAT inputs</text><text x="930" y="410" text-anchor="middle">PROD inputs</text></g>' +
-        '<path class="route-recap" d="M1066 175 C1120 175 1150 240 1150 306"/>' +
-        '<path class="route-recap" d="M1066 525 C1120 525 1150 460 1150 394"/>' +
+        '<path class="route-inputs" d="M907 318 C930 290 945 255 962 222"/>' +
+        '<path class="route-inputs" d="M907 382 C930 410 945 445 962 478"/>' +
+        '<g class="map-cap cap-inputs"><text x="992" y="296" text-anchor="middle">UAT inputs</text><text x="992" y="414" text-anchor="middle">PROD inputs</text></g>' +
+        '<path class="route-recap" d="M1066 175 C1120 175 1150 240 1150 300" marker-end="url(#arw-muted)"/>' +
+        '<path class="route-recap" d="M1066 525 C1120 525 1150 460 1150 400" marker-end="url(#arw-muted)"/>' +
         mapCap('cap-uat', 1010, 36, 340, ['<tspan class="k">UAT</tspan> · starts after post-merge packaging', 'or by a manual run']) +
         mapCap('cap-prod', 1010, 676, 330, ['<tspan class="k">PROD</tspan> · separate manual release run']) +
         mapCap('cap-adv', 560, 720, 300, ['Advanced · not part of the normal route']) +
@@ -2544,7 +2566,7 @@ DA.PIPELINES = [
       '<div class="screen-head"><h1 id="screen-title" tabindex="-1">Mission Map</h1><p>Every destination is open. Follow the numbers if this is your first visit, or jump anywhere. Select a destination to preview it.</p></div>' +
       (Progress.allScenariosDone() ? '<div class="debrief-banner" role="status">' + icon('stDone') + '<span>All three guided walkthroughs are complete. Your Mission Debrief is ready.</span><a class="btn btn-primary" href="#/dest/debrief">Open Mission Debrief</a></div>' : '') +
       '<div class="map-layout"><div>' +
-        '<div class="map-card">' + missionMapSVG() + '</div>' +
+        '<div class="map-card">' + missionMapSVG() + '<p class="map-overview-note micro muted">Route overview · choose a destination below</p></div>' +
         '<nav class="route-list" aria-labelledby="route-list-title"><h2 id="route-list-title">Destinations</h2>' +
           '<ol>' + R('command-base') + R('change-outpost') + R('validation') + R('ci-artifact') + R('deployment-control') + '</ol>' +
           '<p class="subhead">Two separate pipelines (either can be explored first)</p><ul class="peer-pair">' + R('uat') + R('prod') + '</ul>' +
@@ -2628,7 +2650,7 @@ DA.PIPELINES = [
         '<div class="lanes">' + laneCol('uat') + laneCol('prod') + '</div>' +
         '<section class="lane lane-recovery" aria-labelledby="lane-recovery-title"><div class="lane-head"><h2 id="lane-recovery-title">' + icon('caution') + esc(DA.LANES.recovery.label) + '</h2><p class="lane-sub">' + esc(DA.LANES.recovery.sub) + '</p></div>' +
           flowRow(DA.STAGES.filter(function (s) { return s.route === 'recovery'; })) +
-          '<p class="lane-note muted">Header: only R__ repeatable scripts can be reverted; V__ migrations cannot, and newly created objects are not removed. Never a universal rollback.</p></section>' +
+          '<p class="lane-note muted">Limits (stated in the file header): only R__ repeatable scripts can be reverted; V__ migrations cannot, and newly created objects are not removed. Never a universal rollback.</p></section>' +
         '<p class="footnote">Four more pipeline files are utilities or test pipelines, not the normal route. <a href="#/catalogue">See all nine pipelines in the Pipeline Catalogue</a>.</p>' +
       '</div><aside class="detail" id="stage-detail" aria-labelledby="detail-title"><div id="detail-live" aria-live="polite">' + stageDetailHTML() + '</div></aside></div></section>';
     return { title: 'Architecture', nav: 'architecture', html: html, mount: placeDetail };
@@ -2957,6 +2979,13 @@ DA.PIPELINES = [
       return { title: sc.title, nav: 'map', sub: true, html: html, resumable: true };
     }
     // End screen
+    if (stepArg === 'done' && !s.completed) {
+      // Completion is recorded only by finishing the last step (CP3/CP5), not by opening this address.
+      var html3 = '<section class="screen" aria-labelledby="screen-title">' + crumb +
+        '<div class="screen-head"><h1 id="screen-title" tabindex="-1">' + esc(sc.title) + ': not finished yet</h1><p>This walkthrough is marked complete when you finish its last step. Nothing has been recorded.</p></div>' +
+        '<div class="btn-row">' + (s.step ? '<a class="btn btn-primary" href="#/walk/' + id + '/' + s.step + '">Resume at step ' + s.step + '</a>' : '<a class="btn btn-primary" href="#/walk/' + id + '">Go to the walkthrough</a>') + '<a class="btn btn-quiet" href="#/map">Back to Mission Map</a></div></section>';
+      return { title: sc.title, nav: 'map', sub: true, html: html3 };
+    }
     if (stepArg === 'done') {
       var html2 = '<section class="screen" aria-labelledby="screen-title">' + crumb +
         '<div class="success-banner" role="status">' + icon('stDone') + '<div><p class="micro muted">Walkthrough complete · simulated</p><h1 id="screen-title" tabindex="-1">' + esc(sc.title) + ': complete</h1><p>The fictional change went through every step successfully. ' + (id === 'uat' ? 'Remember: a successful UAT run is not UAT acceptance.' : id === 'prod' ? 'Remember: a successful release run is not business acceptance or operational sign-off.' : 'Nothing has been deployed yet.') + '</p>' + (Progress.badgeEarned(sc.badge) ? '<p class="row" style="margin-top:8px">' + icon('medal') + '<strong>Badge: ' + esc(DA.BADGES.filter(function (b) { return b.id === sc.badge; })[0].name) + '</strong></p>' : '') + '</div></div>' +
@@ -2965,13 +2994,8 @@ DA.PIPELINES = [
         '<div class="panel-card"><h2>What next?</h2><div class="btn-row"><a class="btn btn-primary" href="#/mission">Your Deployment Mission</a><a class="btn" href="' + destHref(sc.dest) + '">' + esc(DEST[sc.dest].name) + '</a><a class="btn btn-quiet" href="#/progress">My Progress</a></div>' +
         '<div class="btn-row"><button type="button" class="btn btn-quiet" data-action="walk-start" data-scenario="' + id + '">' + icon('replay') + 'Replay walkthrough</button></div>' +
         (Progress.allScenariosDone() ? '<p><a class="btn btn-primary" href="#/dest/debrief">All three done: open Mission Debrief</a></p>' : '') + '</div></aside></div></section>';
-      return { title: sc.title + ' complete', nav: 'map', sub: true, html: html2, resumable: true,
-        mount: function () {
-          var was = Store.get().scenarios[id].completed;
-          Store.update(function (st2) { st2.scenarios[id].completed = true; st2.scenarios[id].step = null; st2.scenarios[id].completedAt = st2.scenarios[id].completedAt || new Date().toISOString(); });
-          updateHeaderMeter();
-          if (!was) { render({ keepFocus: false }); announce(sc.title + ' walkthrough complete. Badge earned.'); }
-        } };
+      // Display only: completion is recorded by the Finish action on the last step.
+      return { title: sc.title + ' complete', nav: 'map', sub: true, html: html2, resumable: true };
     }
     var n = parseInt(stepArg, 10);
     if (!(n >= 1 && n <= total)) return VIEWS.notfound();
@@ -2985,7 +3009,7 @@ DA.PIPELINES = [
         walkVisual(sc, step) + '</div>' +
         '<div class="walk-controls" role="group" aria-label="Walkthrough controls"><div class="grp">' +
           (n > 1 ? '<a class="btn btn-quiet" href="#/walk/' + id + '/' + (n - 1) + '">' + icon('back') + 'Back</a>' : '<a class="btn btn-quiet" href="#/walk/' + id + '">' + icon('back') + 'Back</a>') +
-          '<a class="btn btn-primary" href="#/walk/' + id + '/' + (n < total ? n + 1 : 'done') + '">' + (n < total ? 'Next' : 'Finish') + ' ' + icon('arrowRight') + '</a></div>' +
+          (n < total ? '<a class="btn btn-primary" href="#/walk/' + id + '/' + (n + 1) + '">Next ' + icon('arrowRight') + '</a>' : '<button type="button" class="btn btn-primary" data-action="walk-finish" data-scenario="' + id + '">Finish ' + icon('arrowRight') + '</button>') + '</div>' +
           '<div class="grp"><button type="button" class="btn btn-quiet" data-action="walk-pause" data-scenario="' + id + '">' + icon('pause') + 'Pause and save my place</button><span class="ctl-sep" aria-hidden="true"></span><button type="button" class="btn btn-quiet" data-action="walk-start" data-scenario="' + id + '">' + icon('replay') + 'Replay</button><button type="button" class="btn btn-quiet" data-action="walk-reset" data-scenario="' + id + '">' + icon('reset') + 'Reset</button></div></div>' +
       '</div><aside class="frame-panel" aria-label="Explanation"><div class="panel-card"><h2>What is happening?</h2><p>' + fmt(step.what) + '</p><h2>Why does it matter?</h2><p>' + fmt(step.why) + '</p><h2>What happens next?</h2><p>' + fmt(step.next) + '</p></div>' +
         (step.tech ? moreDetails('A little more technical', bullets(step.tech)) : '') + confirmCallout(step.confirm) + '</aside></div></section>';
@@ -3028,7 +3052,7 @@ DA.PIPELINES = [
       visual = '<div class="ba"><section><h3>Before</h3><div class="report"><strong>Reserve Summary</strong><div class="bars" aria-hidden="true"><span style="height:60%"></span><span style="height:80%"></span><span style="height:45%"></span><span style="height:70%"></span></div><div class="pages">' + beforeList().map(function (b) { return '<span class="page">' + esc(b.name) + '</span>'; }).join('') + '</div></div></section>' +
         '<section><h3 class="after-h">After</h3><div class="report"><strong>Reserve Summary</strong><div class="bars" aria-hidden="true"><span style="height:60%"></span><span style="height:80%"></span><span style="height:45%"></span><span style="height:70%"></span><span style="height:55%"></span></div><div class="pages">' + after.filter(function (it) { return !(it.isNew && !prChangeOn); }).map(function (it) { return '<span class="page ' + (it.removed ? 'removed' : (it.added || (it.isNew && prChangeOn)) ? 'added' : '') + '">' + esc(it.name) + '</span>'; }).join('') + '</div></div></section></div>' +
         '<div class="artefact" style="margin-top:12px"><div class="row"><h3 style="font-size:1rem">Dataset connection</h3>' + simChip() + '</div><div class="row" role="group" aria-label="Show connection for environment">' + ['DEV', 'UAT', 'PROD'].map(function (e) { return '<button type="button" class="btn btn-quiet" data-action="ws-env" data-env="' + e + '" aria-pressed="' + (envSel === e) + '">' + e + '</button>'; }).join('') + '</div>' +
-        '<p class="small">Illustrative connection: <code>reserve-data-' + envSel.toLowerCase() + '</code> ' + fictChip() + '. The same report points at data for the environment it is deployed to. How the Power BI deploy template sets this is not in the training pack.</p></div>';
+        '<p class="small">Illustrative connection: <code>reserve-data-' + esc(String(envSel).toLowerCase()) + '</code> ' + fictChip() + '. The same report points at data for the environment it is deployed to. How the Power BI deploy template sets this is not in the training pack.</p></div>';
     } else if (w.id === 'datafiles') {
       visual = '<div class="ba"><section><h3>Before</h3><ul class="obj-list">' + beforeList().map(function (b) { return itemRow(b, 'before'); }).join('') + '</ul></section><section><h3 class="after-h">After</h3><ul class="obj-list">' + after.map(function (it) { return itemRow(it, 'after'); }).join('') + '</ul></section></div>' +
         '<p class="small">In the bundle these appear under <code>scripts/</code>.</p>';
@@ -3341,7 +3365,7 @@ DA.PIPELINES = [
     'toggle-explored': function (el) {
       var id = el.getAttribute('data-dest');
       var now = !(Store.get().dest[id] && Store.get().dest[id].explored);
-      Store.update(function (s) { s.dest[id] = { explored: now }; });
+      Store.update(function (s) { s.dest[id] = { explored: now, at: Date.now() }; });
       el.setAttribute('aria-pressed', String(now));
       el.innerHTML = icon(now ? 'stExplored' : 'stNot') + '<span>' + (now ? 'Explored · select to undo' : 'Mark as explored') + '</span>';
       var st = $('#dest-status'); if (st) st.innerHTML = statusChip(Progress.destStatus(id));
@@ -3356,6 +3380,14 @@ DA.PIPELINES = [
     'stage': function (el) { selectStage(el.getAttribute('data-stage'), el); },
     'filter': function (el) { setFilter(el.getAttribute('data-route')); },
     'walk-start': function (el) { startWalkthrough(el.getAttribute('data-scenario')); },
+    'walk-finish': function (el) {
+      var id = el.getAttribute('data-scenario');
+      if (!SCEN[id]) return;
+      var was = Store.get().scenarios[id].completed;
+      Store.update(function (s) { s.scenarios[id].completed = true; s.scenarios[id].step = null; s.scenarios[id].completedAt = s.scenarios[id].completedAt || new Date().toISOString(); });
+      go('#/walk/' + id + '/done');
+      announce(SCEN[id].title + ' walkthrough complete.' + (was ? '' : ' Badge earned.'));
+    },
     'walk-pause': function (el) {
       var id = el.getAttribute('data-scenario'), n = Store.get().scenarios[id].step;
       announce('Walkthrough paused at step ' + n + '. Resume any time from the walkthrough, its destination or My Progress.');
@@ -3460,7 +3492,10 @@ DA.PIPELINES = [
     if (Store.loadIssue() === 'migrated') Notices.add({ id: 'migrated', text: 'Welcome back. Your progress from the earlier prototype was carried over: destinations you had completed are now marked as explored.' });
     Store.onExternalChange(function () {
       Notices.add({ id: 'other-tab', text: 'Your progress was updated in another tab. This page now shows the latest.' });
-      if (!Sim) render({ keepFocus: true }); else updateHeaderMeter();
+      if (Sim) { updateHeaderMeter(); return; }
+      var nameEl = $('#sum-name'), typed = nameEl ? nameEl.value : null; // keep an unsent optional name
+      render({ keepFocus: true });
+      if (typed !== null && $('#sum-name')) $('#sum-name').value = typed;
     });
     var st = Store.get(), h = location.hash;
     var atHome = !h || h === '#' || h === '#/' || h === '#/map';
@@ -3470,11 +3505,11 @@ DA.PIPELINES = [
       try { seen = window.sessionStorage.getItem('da.welcomed') === '1'; window.sessionStorage.setItem('da.welcomed', '1'); } catch (e) { seen = false; }
       if (!seen) location.replace('#/welcome');
     }
-    render();
     window.addEventListener('hashchange', function () {
       if (parseHash().parts[0] !== 'map') mapState.selected = null;
       render();
     });
+    render();
     onMQ(narrowQ, function () { if ($('#stage-detail')) placeDetail(); });
     onMQ(smallQ, function () { if ($('.mission-map')) render({ keepFocus: true }); });
   }
