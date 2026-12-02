@@ -1,6 +1,6 @@
 # Deployment Academy — Claude Project Instructions
 
-This file is the governing instruction file for Deployment Academy. It summarises the approved product direction and the rules for working on it. The detailed requirements live in the checkpoint specifications and the consolidated implementation brief listed in §4; read them before designing, building or reviewing anything. Where this file and a specification differ in detail, follow the specification and raise the difference with the project owner.
+This file is the governing instruction file for Deployment Academy. It summarises the approved product direction and the rules for working on it. The detailed requirements live in the checkpoint specifications and the consolidated implementation brief listed in §4; read them before designing, building or reviewing anything. Apply the source precedence in §4.2: decisions explicitly recorded here as owner-approved (§12.1) supersede earlier checkpoint wording; otherwise each checkpoint remains authoritative for the detail of its subject. Where this file and a specification differ and no recorded decision explains the difference, raise it with the project owner rather than choosing.
 
 ## 1. Project Overview
 
@@ -72,17 +72,23 @@ Before implementing, explaining or reviewing deployment behaviour, inspect the r
 | Checkpoint 4 — Pipeline Simulator Specification | `.claude/references/Deployment_Academy_Checkpoint_4_Pipeline_Simulator_Specification.docx` | Pipeline Catalogue and pipeline simulations |
 | Checkpoint 5 — Application Experience & Progress Specification | `.claude/references/Deployment_Academy_Checkpoint_5_Application_Experience_and_Progress_Specification.docx` | App shell, persistent navigation, first-time/returning experience, saved state, Mission Debrief, progress dashboard and calculation |
 | Consolidated Implementation Brief | `.claude/references/Deployment_Academy_Consolidated_Implementation_Brief_for_Claude.docx` | Cross-checkpoint orientation, build sequence and overall acceptance criteria. It does not replace the checkpoints; where a checkpoint is more detailed, follow the checkpoint. |
-| Pipeline YAML (9 files) | `.claude/references/pipeline-yaml/` | Implemented pipeline behaviour |
+| Pipeline YAML (9 files in the inventory verified at the time of writing; see §8.1) | `.claude/references/pipeline-yaml/` | Implemented pipeline behaviour |
 | Deployment runbook | `.claude/references/process-documentation/Actuarial-IT-Software-Deployment-Automation-V1 (003).docx` (copy in `docs/`) | Operational explanation and context |
 | Runbook vs YAML discrepancy register | `docs/runbook-yaml-discrepancies.md` | Known conflicts raised for the runbook owner |
 
 ### 4.2 Source precedence
 
-1. **Actual pipeline YAML** determines implemented pipeline behaviour: triggers, parameters and defaults, conditions, stages, approval environments and outcomes.
-2. **The runbook** explains the operational process and intent.
-3. **The approved checkpoint specifications (1–5)** define product requirements and design decisions, each for the subject it owns (§4.1). The consolidated brief is the integration overview across them.
+1. **Actual pipeline YAML** establishes implemented pipeline behaviour: triggers, parameters and defaults, conditions, stages, approval environments and outcomes.
+2. **The deployment runbook** provides documented operational procedures and context, subject to the known discrepancies in `docs/runbook-yaml-discrepancies.md`.
+3. **The latest owner-approved `CLAUDE.md`** (this file) establishes consolidated product decisions. A decision explicitly recorded here as approved (§12.1) supersedes earlier checkpoint wording on that point.
+4. **The relevant approved checkpoint** provides the detailed requirements for the subject it owns (§4.1), except where a later owner-approved decision explicitly supersedes them.
+5. **The Consolidated Implementation Brief** provides cross-checkpoint integration guidance; it does not replace the underlying sources.
 
-The checkpoints define product decisions; they never override YAML evidence about actual pipeline behaviour.
+Rules for applying this order:
+
+- Product decisions, in this file or in any checkpoint, never override YAML evidence about implemented pipeline behaviour.
+- A later decision supersedes an earlier checkpoint only when it is clearly recorded as an approved decision. A summary or paraphrase in this file does not by itself replace checkpoint detail.
+- Where a conflict is not clearly settled by a recorded decision, raise it with the project owner. Do not silently reconcile contradictions.
 
 ### 4.3 When sources conflict or are silent
 
@@ -108,7 +114,13 @@ These are recorded in the checkpoints and the brief. Verify exact details agains
 - Component stages are conditional on content and toggles; never imply every component runs in every release.
 - A successful pipeline run or stage is not human testing, business acceptance or sign-off. UAT testing, acceptance and hand-off are not fully encoded in the YAML.
 - A Snowflake dry-run validates Snowflake content only; it does not show that JS7, Data Files or Power BI will deploy successfully.
-- PROD `dryRunOnly` skips approval, actual deployments and the prod branch update/tag; it is not a full dry-run of every component.
+- PROD `dryRunOnly` (default `false`). When it is `true`:
+  - `PreparePROD` still runs: the Cloudsmith bundles are downloaded (and tagged `devx_PROD-<date>` on download), then consolidated and prepared for PROD.
+  - The Snowflake dry-run still runs, but only if Snowflake content is present.
+  - Approval (`ApproveDeployment`) is skipped.
+  - All component deployments (Snowflake, JS7, Data Files, Power BI) are skipped.
+  - `MergeToProd`, which updates the prod branch and creates the `release/{releaseNumber}` tag, is skipped.
+  - It is therefore not a full dry-run of JS7, Data Files or Power BI deployments.
 - The PROD revert pipeline (`actuarial-it-prod-revert.yaml`) is a separate recovery path with documented limits: it supports repeatable Snowflake `R__` scripts, not versioned `V__` migrations. It is not a universal rollback.
 - `actuarial-it-cloudsmith-package-test.yaml` is a manual package utility (Cloudsmith upload optional, default off). `azure-pipeline-CD.yaml` is a generic skeleton with placeholder tasks. `pbi-connection-test.yaml` is a manual/throwaway Power BI connection test. `powerbi-dev-deploy-pipeline.yaml` is a manual Power BI DEV test deployment. None of these is the normal UAT/PROD route.
 - Distinguish a pipeline's approval gate from the real approval policy or the named approver. Being able to see or trigger a Run action does not imply permission or approval authority.
@@ -235,7 +247,16 @@ Cards grouped into three categories. The grouping is for learning; it must not i
 | Recovery and utilities | `actuarial-it-prod-revert.yaml` (PROD revert), `actuarial-it-cloudsmith-package-test.yaml` |
 | Supporting and test pipelines | `azure-pipeline-CD.yaml`, `pbi-connection-test.yaml`, `powerbi-dev-deploy-pipeline.yaml` |
 
-Verify the inventory against `.claude/references/pipeline-yaml/` before implementation. Each card and overview shows the exact filename, purpose in everyday language, when it is used/triggered, its place in the wider process, its main activities in order, its expected successful outcome, and a **Run Pipeline** control.
+This table is the verified current inventory of nine YAML files, not a permanent assumption. Before any implementation or review, inspect the actual `.claude/references/pipeline-yaml/` directory and check:
+
+- which YAML files currently exist;
+- whether any have been added, removed or renamed since this inventory;
+- whether every runnable YAML is represented in the Pipeline Catalogue;
+- whether every identified runnable YAML has its own appropriate successful-run simulation.
+
+Report any difference to the project owner. Do not invent pipelines, and do not assume the count will stay at nine.
+
+Each card and overview shows the exact filename, purpose in everyday language, when it is used/triggered, its place in the wider process, its main activities in order, its expected successful outcome, and a **Run Pipeline** control.
 
 ### 8.2 Simulations
 
