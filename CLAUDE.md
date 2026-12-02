@@ -1,34 +1,34 @@
 # Deployment Academy — Claude Project Instructions
 
+This file is the governing instruction file for Deployment Academy. It summarises the approved product direction and the rules for working on it. The detailed requirements live in the checkpoint specifications and the consolidated implementation brief listed in §4; read them before designing, building or reviewing anything. Where this file and a specification differ in detail, follow the specification and raise the difference with the project owner.
+
 ## 1. Project Overview
 
-Deployment Academy is a standalone learning experience that helps a mixed team of approximately 20 people—including developers, product managers and other team members—understand the organisation's authorised Azure DevOps deployment workflows.
+Deployment Academy is a standalone, interactive learning application for the whole delivery team: approximately 20 people across Product Management, Business Analysis, development, testing/QA, data/BI, release and operational roles, with mixed levels of technical familiarity.
 
-The goal is to build confidence and shared understanding so that team members understand the deployment process, the purpose of its stages and the responsibilities involved, rather than relying on one production-support person to explain it.
+Its purpose is to help everyone understand what happens when a UAT or PROD pipeline is triggered, what the pipeline automates, where people act or approve, what the stages do, what the outcomes mean and what happens next, so the team does not depend on one production-support person to explain it.
 
-Deployment Academy is an **educational experience only**. It is not a live deployment console or an operational replacement for Azure DevOps, the deployment runbook or the release-management process.
+Deployment Academy is an **educational experience only**. It is not a live deployment console, a DevOps engineering or YAML-authoring course, or a replacement for Azure DevOps, the runbook, the change-management process, release policy or team approval procedures. Completing it never grants deployment access, approval authority or proof of operational competence.
 
-Explain concepts in plain language first. Provide optional technical detail progressively for users who want to understand more.
+Explain concepts in plain language first. Offer optional technical detail on the same screen for learners who want it; it must never be required to follow the main story.
 
 ## 2. Product Objectives
 
-The experience should help users:
+The experience should help learners:
 
-- Understand the journey from a change/story and pull request through validation, merge, CI, artifact handling and environment deployment.
-- Distinguish PR validation from deployment.
-- Understand the differences between UAT and PROD.
-- Understand the purpose of relevant approvals, responsibilities and hand-offs.
-- Recognise what happens next at each stage and where their own action or understanding fits.
-- Explore the architecture without needing to understand every technical detail at once.
-- Learn through clear explanations, visual storytelling, lightweight interactions and simulations.
+- Follow one change from story and pull request through PR validation, merge, post-merge packaging, Cloudsmith storage and the separate UAT and PROD deployment journeys.
+- Distinguish PR validation from post-merge packaging, and both from deployment.
+- Understand the differences between UAT and PROD: triggers, inputs, package selection and approval environments.
+- Distinguish automated pipeline work, human actions, decisions/approvals and outcomes.
+- Distinguish successful pipeline execution from human testing, UAT acceptance and sign-off.
+- Recognise what every pipeline YAML in the project does, and which ones are part of the normal delivery route.
+- Explore the architecture and the technologies (Snowflake, JS7, Power BI, Data Files, packages) without needing every technical detail at once.
 
-The product should be engaging and memorable, but credible and professional. Do not make it childish or turn it into a game that trivialises production operations.
+Tone: friendly, professional, conversational and reassuring. Futuristic Mission Control styling with a professional finish; never childish, arcade-like or a game that trivialises production operations.
 
 ## 3. Mandatory Technical Architecture — Standalone HTML
 
-The final product MUST be a standalone HTML file (`index.html`).
-
-This is a strict architectural requirement, not a preference.
+The final product MUST be a standalone HTML file (`index.html`). This is a strict architectural requirement, not a preference.
 
 **Technology allowed:**
 - HTML5
@@ -37,274 +37,348 @@ This is a strict architectural requirement, not a preference.
 - Inline SVG where required
 
 **Technology prohibited:**
-- React
-- Vue
-- Angular
+- React, Vue, Angular or any other frontend framework
 - TypeScript build pipelines
 - Node.js or npm
-- Vite, Webpack, or other bundlers
+- Vite, Webpack or other bundlers
 - Any framework or build process that requires compilation
+- A backend, server, database, user accounts, central analytics or cross-device synchronisation
+- Live network integrations or required external runtime dependencies
 
 **Implementation requirements:**
-1. Deliver the complete working experience in a single `index.html` file.
+1. Deliver the complete working experience in a single `index.html` file, built as a single-page application: destinations, scenarios and simulations open as screens within the same file.
 2. Include CSS inside a `<style>` section.
 3. Include JavaScript inside `<script>` sections.
 4. Do not require a local server to run.
 5. The file must work by opening it directly in a modern browser.
-6. Avoid external runtime dependencies and network requirements.
+6. Avoid external runtime dependencies and network requirements; use self-contained assets.
 7. Keep the code maintainable through clear sections, naming conventions and comments.
-8. Do not convert the project into a React application or propose React as an alternative.
+8. Persist learner state only in browser-local storage, failing safely when storage is unavailable.
+9. Do not convert the project into a React application or propose React as an alternative.
 
 **Acceptance criterion:** The completed Deployment Academy must be transferable as one HTML file and usable without installing software, running commands or setting up a development environment.
 
 ## 4. Source Documents and Decision Precedence
 
-Before implementing or explaining deployment behaviour, inspect the relevant source files in the project references. Do not rely only on previous conversation summaries or assumptions.
+Before implementing, explaining or reviewing deployment behaviour, inspect the relevant source files. Do not rely on conversation summaries or assumptions. Use the actual filenames and paths in the repository; do not assume a file exists because it is named somewhere.
 
-The project may contain:
+### 4.1 Reference documents
 
-- Checkpoint documents defining the agreed product foundation and decisions.
-- Azure DevOps pipeline YAML files.
-- The deployment runbook and process documentation.
-- Approved design and prototype specifications.
+| Source | Path | Owns |
+|---|---|---|
+| Checkpoint 1 — Foundation & Story (Blueprint v4) | `.claude/references/Deployment_Academy_Checkpoint_1_Blueprint_v4.docx` | Product foundation, audience, verified architecture, scope, source-of-truth notes |
+| Checkpoint 2 — Visual Prototype Specification | `.claude/references/Deployment_Academy_Checkpoint_2_Visual_Prototype_Specification.docx` | Visual identity, Mission Map, Architecture screen style, responsive/accessibility expectations |
+| Checkpoint 3 — Complete Learning Experience Specification | `.claude/references/Deployment_Academy_Checkpoint_3_Complete_Learning_Experience_Specification.docx` | Story, learning journey, lesson structure, teaching format, artefact exploration, guided scenarios, learning progress and badges. Consolidates Checkpoints 3.1–3.5 and supersedes the earlier 3.x documents. |
+| Checkpoint 4 — Pipeline Simulator Specification | `.claude/references/Deployment_Academy_Checkpoint_4_Pipeline_Simulator_Specification.docx` | Pipeline Catalogue and pipeline simulations |
+| Checkpoint 5 — Application Experience & Progress Specification | `.claude/references/Deployment_Academy_Checkpoint_5_Application_Experience_and_Progress_Specification.docx` | App shell, persistent navigation, first-time/returning experience, saved state, Mission Debrief, progress dashboard and calculation |
+| Consolidated Implementation Brief | `.claude/references/Deployment_Academy_Consolidated_Implementation_Brief_for_Claude.docx` | Cross-checkpoint orientation, build sequence and overall acceptance criteria. It does not replace the checkpoints; where a checkpoint is more detailed, follow the checkpoint. |
+| Pipeline YAML (9 files) | `.claude/references/pipeline-yaml/` | Implemented pipeline behaviour |
+| Deployment runbook | `.claude/references/process-documentation/Actuarial-IT-Software-Deployment-Automation-V1 (003).docx` (copy in `docs/`) | Operational explanation and context |
+| Runbook vs YAML discrepancy register | `docs/runbook-yaml-discrepancies.md` | Known conflicts raised for the runbook owner |
 
-Use the actual filenames and paths present in the repository. Do not assume a file exists just because it is listed in an example folder structure.
+### 4.2 Source precedence
 
-### Source precedence
+1. **Actual pipeline YAML** determines implemented pipeline behaviour: triggers, parameters and defaults, conditions, stages, approval environments and outcomes.
+2. **The runbook** explains the operational process and intent.
+3. **The approved checkpoint specifications (1–5)** define product requirements and design decisions, each for the subject it owns (§4.1). The consolidated brief is the integration overview across them.
 
-When determining actual deployment behaviour, use this precedence:
+The checkpoints define product decisions; they never override YAML evidence about actual pipeline behaviour.
 
-1. **Actual pipeline YAML** — authoritative for what the pipeline configuration implements.
-2. **Deployment runbook and process documentation** — operational explanation and instructions.
-3. **Checkpoint 1** — approved product foundation, audience, scope and documented architecture.
-4. **Checkpoint 2** — approved visual direction and prototype decisions.
-5. **Later approved checkpoints** — authoritative for the additional decisions they cover, once finalised.
+### 4.3 When sources conflict or are silent
 
-The checkpoints define approved product decisions; they do not override evidence in the YAML when describing actual pipeline behaviour.
-
-If sources conflict, are incomplete or appear ambiguous:
-
-- Identify the exact conflict or missing information.
-- Explain what each source states.
-- Distinguish confirmed facts from interpretation or inference.
-- Raise the question with the project owner.
+- Identify the exact discrepancy or missing evidence, and state what each source says.
+- Distinguish verified facts from assumptions, interpretations and inferences.
+- Raise the issue with the project owner.
 - Do not silently reconcile, correct, invent or choose an answer.
+- Never invent triggers, parameters, stages, approval responsibilities, approver identities, permissions, filenames or operational procedures.
+- Do not substitute generic DevOps conventions for project-specific evidence.
+- Where a human process or permission is not established by the sources, show it in the product as an item to confirm with the team.
 
-Do not substitute generic DevOps conventions for evidence from this project's files.
+Known runbook-vs-YAML discrepancies are recorded in `docs/runbook-yaml-discrepancies.md` (six items, plus an observation about the runbook's list of CI validations that may be a seventh). The product follows the YAML for these. Do not edit the runbook.
 
-## 5. Current Approved Product Direction
+### 4.4 Technical distinctions that must be preserved
 
-The following decisions are agreed through Checkpoints 1 and 2. Treat them as the current baseline unless the project owner explicitly changes them.
+These are recorded in the checkpoints and the brief. Verify exact details against the YAML before presenting them.
 
-### 5.1 Overall experience
+- `azure-pipeline-CI.yaml` is PR validation (checks, scans and conventions). It does not deploy to UAT or PROD.
+- `actuarial-it-CI.yaml` is the separate post-merge packaging pipeline. It detects changed components, creates before/after packages and uploads the story/PR bundle to Cloudsmith. A merge is not itself a deployment.
+- UAT and PROD are separate deployment journeys. Never draw them as one linear "UAT then PROD" pipeline, and never imply PROD follows UAT automatically.
+- UAT: pipeline-resource trigger from the upstream CI (manual runs also possible); prepares the package and transforms DEV to UAT; Snowflake dry-run when Snowflake content is present; **SYST** approval environment; deploys enabled components when relevant content exists. JS7 calendars/schedules are off by default.
+- PROD: separately and manually initiated; validates release number and Jira story inputs; consolidates requested bundles; applies exclusions and PROD transformations; Snowflake dry-run when relevant; **PROD** approval environment; deploys enabled components; conditionally merges successful component changes to the prod branch and tags the release.
+- Component stages are conditional on content and toggles; never imply every component runs in every release.
+- A successful pipeline run or stage is not human testing, business acceptance or sign-off. UAT testing, acceptance and hand-off are not fully encoded in the YAML.
+- A Snowflake dry-run validates Snowflake content only; it does not show that JS7, Data Files or Power BI will deploy successfully.
+- PROD `dryRunOnly` skips approval, actual deployments and the prod branch update/tag; it is not a full dry-run of every component.
+- The PROD revert pipeline (`actuarial-it-prod-revert.yaml`) is a separate recovery path with documented limits: it supports repeatable Snowflake `R__` scripts, not versioned `V__` migrations. It is not a universal rollback.
+- `actuarial-it-cloudsmith-package-test.yaml` is a manual package utility (Cloudsmith upload optional, default off). `azure-pipeline-CD.yaml` is a generic skeleton with placeholder tasks. `pbi-connection-test.yaml` is a manual/throwaway Power BI connection test. `powerbi-dev-deploy-pipeline.yaml` is a manual Power BI DEV test deployment. None of these is the normal UAT/PROD route.
+- Distinguish a pipeline's approval gate from the real approval policy or the named approver. Being able to see or trigger a Run action does not imply permission or approval authority.
 
-- A futuristic **Mission Control** aesthetic.
-- Professional, polished and engaging—not childish.
-- Desktop-first, but responsive.
-- The Mission Map is the main home screen.
-- Pipeline Architecture is the second major destination.
-- Use clear explanations for a mixed technical and non-technical audience.
+### 4.5 Items to confirm with the team
 
-### 5.2 Mission Map
+The sources do not establish these. Show them as "to confirm with the team" and never invent answers:
 
-The Mission Map is a **top-down holographic map**, not an isometric map.
+- Approval policies and approver identities for the SYST and PROD environments.
+- The human UAT testing, acceptance and hand-off procedure.
+- Support/escalation contacts and operational response ownership.
+- Who is authorised to run UAT, PROD or revert manually.
+- What "succeeded with issues" means for each component.
+- The registered name of the upstream CI pipeline resource (`actuarial-it-snowflake-CI` in the UAT YAML).
 
-The agreed destinations are:
+## 5. Project Status and Governance
 
-- **Command Base / Start Here** — orientation and introduction.
-- **Change Outpost** — story/change, PR, review and merge.
-- **Validation Checkpoint** — PR validation, clearly distinguished from deployment.
-- **CI & Artifact Factory** — post-merge CI, component detection/package assembly and Cloudsmith, subject to verification against the actual source files.
-- **UAT Zone** — the UAT deployment journey.
-- **PROD Zone** — the PROD deployment journey.
-- **Recovery & Incident Control** — a separate advanced destination, not part of the normal deployment route.
-- **Mission Debrief** — learning recap or knowledge check, not a real deployment outcome.
+| Checkpoint | Specification | Status |
+|---|---|---|
+| 1 | Foundation & Story | Completed and agreed |
+| 2 | Visual Prototype Specification | Completed and agreed |
+| 3 | Complete Learning Experience (3.1–3.5) | Completed and agreed |
+| 4 | Pipeline Simulator | Completed and agreed |
+| 5 | Application Experience & Progress | Completed and agreed |
 
-UAT and PROD should have equal visual prominence. Do not visually imply that PROD is merely an automatic continuation of UAT.
+- All five checkpoints are approved product specifications. Implementation must follow them.
+- The project is moving from product design and specification into implementation. A Checkpoint 1–2 visual prototype (`index.html`) already exists; build on it rather than starting over, and change it where the completed specifications require.
+- The integrated prototype review and implementation validation remain subject to the project owner's review and approval. Do not mark any implementation as approved, accepted or complete on the owner's behalf.
+- Do not invent additional checkpoints.
+- Agents must not independently change approved product decisions.
+- Any necessary deviation, ambiguity, conflict, missing requirement or scope change must be raised with the project owner before proceeding. Open decisions known at the time of writing are listed in §12.
 
-### 5.3 Pipeline Architecture screen
+## 6. Application Experience (Checkpoints 2 and 5)
 
-Use a **hybrid** presentation: futuristic Mission Control styling combined with a clean, conventional flowchart structure.
+### 6.1 Structure and layout
 
-The conceptual journey includes PR validation, merge, post-merge CI and artifact handling, followed by distinct UAT and PROD lanes. Verify exact triggers, gates, steps, artefacts and outcomes against the actual YAML and runbook before presenting them as facts.
+- A single-page application with four main areas: **Mission Map**, **Architecture**, **Pipeline Catalogue** and **My Progress**. Learning destinations and guided scenarios open within the same application.
+- Persistent navigation on every screen: `MISSION MAP | ARCHITECTURE | PIPELINE CATALOGUE | MY PROGRESS`, with the current area highlighted. This replaces the earlier `CURRENT MISSION | PROGRESS` labels (see §12).
+- Navigating between areas never resets saved progress, the current walkthrough step or simulation choices.
+- A consistent three-part layout: persistent navigation at the top, the main visual learning area in the centre, and an explanation panel at the side that moves below the visual on smaller screens.
 
-### 5.4 Navigation
+### 6.2 First-time and returning learners
 
-Use free exploration with guided progression:
+- **First visit:** a short Mission Briefing before the Mission Map: Welcome to Deployment Academy → Your Deployment Mission (AIST-1234 / PR-456) → What you'll learn → How to navigate → Enter Mission Control.
+- **Return visit:** a Welcome Back screen with **Resume Mission** (the exact saved destination, screen and walkthrough step) and **Start from Mission Map**. Saved progress and choices remain whichever is chosen.
+- Remember the current destination and screen, walkthrough step, relevant simulation choices, completed scenarios, explored destinations and badges.
+- Provide explicit Restart and Replay controls.
 
-- Keep destinations visible and accessible.
-- Provide a recommended first-time route.
-- Allow users to jump directly to UAT or PROD.
-- Allow users to revisit completed destinations.
-- Provide persistent navigation and a clear way back to the Mission Map.
+### 6.3 Mission Map (Checkpoints 2 and 3)
 
-The proposed persistent navigation is:
+- An interactive **top-down holographic map**, not isometric or 3D, and not a pipeline diagram or a list of lesson cards. It is the home screen and main way to explore.
+- All destinations are visible from the beginning; none is locked. Learners may jump to any destination, revisit and replay. Every learning screen has a clear Back to Map action.
+- A shared route branches into UAT and PROD with **equal prominence**; neither is hidden, locked or shown as optional or as a continuation of the other.
+- A recommended guided route for first-time learners; guidance is recommended, not enforced.
+- Show current location and progress.
 
-`MISSION MAP | ARCHITECTURE | CURRENT MISSION | PROGRESS`
+Destinations specified in Checkpoint 3 and the brief:
 
-Treat this as the agreed direction; refine labels only with the project owner's approval.
+1. **Command Base — Start Here** — introduce the Academy, the story and how to navigate.
+2. **Change Outpost** — prepare the fictional change and understand the artefacts being updated.
+3. **Validation Checkpoint** — PR validation and what it does and does not do.
+4. **CI & Artifact Factory** — post-merge packaging and Cloudsmith storage.
+5. **Deployment Control** — deployment inputs and preparation before environment deployment. *(Deferred in the current prototype; see §12.)*
+6. **UAT Zone** — UAT deployment, and pipeline success versus human testing and acceptance.
+7. **PROD Zone** — the separately initiated production release.
+8. **Recovery & Incident Control** — separate advanced side destination for recovery concepts; not part of the normal route or the recommended sequence.
+9. **Mission Debrief** — learning activity, progress and completion; never a real deployment outcome.
 
-### 5.5 Screen briefing pattern
+### 6.4 Architecture screen (Checkpoint 2)
 
-Each learning screen should help users answer:
+A separate screen using a **hybrid** style: Mission Control styling on a clean, conventional flowchart. Shared upstream flow (PR validation → merge → post-merge CI and Cloudsmith), then separate, balanced UAT and PROD lanes, with Recovery shown apart from the normal route. Selecting a stage opens its purpose, trigger, inputs, outputs and next step. Exact triggers, defaults, conditions and approval environments follow the YAML (§4.4). Keep exact pipeline names in optional technical detail.
 
-1. What is happening?
-2. Why is it happening?
-3. What does it mean for me?
-4. What happens next?
+## 7. Learning Experience (Checkpoint 3)
 
-Use plain language first. Introduce technical terminology with concise explanations and offer deeper detail progressively.
+### 7.1 Principles
 
-## 6. Visual Identity and Accessibility
+- **One shared explanation for everyone.** No role tabs and no separate role-based routes. Describe what the pipeline does and what a person may need to do, without assigning unverified responsibilities to job titles.
+- Guided but open; short and focused (a main lesson is roughly 2–3 minutes); purpose first; show, then explain; safe simulation; accuracy over simplification.
+- Every screen helps answer: **What is happening? Why is it happening? What does it mean for me? What happens next?**
+- **No quizzes, tests, knowledge checks, points, leaderboards or competitive scoring.** Reinforce learning with recaps, a record of steps performed and the Mission Debrief.
 
-Use the approved Checkpoint 2 palette:
+### 7.2 Central story
+
+One continuous fictional story, the **Actuarial Reporting Update**: Jira story `AIST-1234`, pull request `PR-456`, package `actuarial-it` version `AIST-1234-PR-456`, with illustrative Snowflake (view/SQL), JS7 (workflow/job), Power BI (report) and Data Files changes, deployed to UAT and PROD. The same change is carried through the whole journey. Label every identifier, artefact and result as a fictional training example.
+
+### 7.3 Lesson structure
+
+Destination title and purpose → story moment → **In simple terms** (default) → **A little more technical** (optional, same screen) → explore or observe interaction where it clarifies the concept → what happens next.
+
+### 7.4 Teaching format
+
+- Combine visual teaching with concise explanation: process visuals, simplified realistic artefacts (PR, SQL/view change, JS7 workflow, Power BI report, package contents, versions, before/after), and outcome visuals (success, failure, skipped, warning, partial) where they explain actual system behaviour. Do not default to raw file contents.
+- Four consistent activity labels: **AUTOMATED** (azure), **HUMAN ACTION** (amber), **DECISION / APPROVAL** (violet), **OUTCOME** (teal).
+- Inline definitions and a searchable glossary in very simple wording.
+- Lightweight interactions only where they clarify a concept; avoid frequent decisions or exam-like interaction.
+
+### 7.5 Technology and artefact exploration
+
+A hybrid workspace with a shared layout adapted to each technology: guided introduction first, then optional exploration. Introduce each by its purpose: Snowflake stores and manages data; JS7 runs jobs and workflows; Power BI displays reports and dashboards; Data Files are supporting files some processes need; packages carry contents, versions and before/after differences.
+
+Safe simulated changes are allowed: component toggles, the optional JS7 calendars/schedules choice, sample PROD exclusions, package selection, and adding/removing sample files, database objects, workflow items and reports. Show before and after states and explain the impact in plain English. Label illustrative relationships between components as examples, not a complete dependency map. No code editing, credentials, live connections or deployment.
+
+**Reset behaviour:** free-exploration changes persist until the learner uses the visible manual Reset or starts a new guided walkthrough, which resets the simulation automatically. Simulation reset is distinct from Academy-progress reset.
+
+### 7.6 Guided scenarios
+
+An introductory screen, **Your Deployment Mission**, followed by three successful guided walkthroughs:
+
+1. **From change to package** — PR validation, merge, post-merge packaging and Cloudsmith storage; the PR-validation vs packaging distinction.
+2. **Deploying to UAT** — relevant parameters only when relevant, component selections, optional JS7 calendars/schedules, preparation, approval gate, component deployment and result; pipeline success is not human testing or UAT acceptance.
+3. **Releasing to PROD** — separately initiated; release number, Jira stories, component selections and file exclusions only when needed; the dry-run option and its limits; approval gate; successful simulated completion.
+
+Walkthroughs are **learner-paced**: they start only when the learner clicks Start walkthrough, never autoplay, show one stage at a time and offer Next, Back, Pause, Replay and Reset where applicable. No operational decisions or tests are required to continue. Each ends with a simple overall success message, three or four takeaways and a concise recap of the steps performed, not a component report or log viewer.
+
+## 8. Pipeline Simulator (Checkpoint 4)
+
+### 8.1 Pipeline Catalogue
+
+Cards grouped into three categories. The grouping is for learning; it must not imply every pipeline is part of the normal release route.
+
+| Category | Pipelines |
+|---|---|
+| Main delivery | `azure-pipeline-CI.yaml` (PR validation), `actuarial-it-CI.yaml` (post-merge packaging), `actuarial-it-uat.yaml`, `actuarial-it-prod.yaml` |
+| Recovery and utilities | `actuarial-it-prod-revert.yaml` (PROD revert), `actuarial-it-cloudsmith-package-test.yaml` |
+| Supporting and test pipelines | `azure-pipeline-CD.yaml`, `pbi-connection-test.yaml`, `powerbi-dev-deploy-pipeline.yaml` |
+
+Verify the inventory against `.claude/references/pipeline-yaml/` before implementation. Each card and overview shows the exact filename, purpose in everyday language, when it is used/triggered, its place in the wider process, its main activities in order, its expected successful outcome, and a **Run Pipeline** control.
+
+### 8.2 Simulations
+
+- Every identified runnable YAML has its own overview and successful-run simulation, representing that file's actual behaviour. Do not merge distinct pipelines into one generic flow.
+- The simulation starts only when the learner clicks Run Pipeline. Stages then **animate automatically** at a steady, professional pace with a short plain-English explanation each, distinguishing current, completed and upcoming stages.
+- This automatic animation is distinct from the learner-paced guided walkthroughs in §7.6.
+- Minimal inputs: at most the simple Snowflake / JS7 / Data Files / Power BI selection for the main deployment simulations. Do not expose advanced parameters such as JS7 calendars/schedules or detailed PROD file exclusions; mention them in explanations where important.
+- **Successful runs only.** No failure scenarios, troubleshooting exercises or error-log exploration. The PROD revert pipeline may be simulated as a successful run of a recovery pipeline.
+- The final message describes what that particular pipeline actually accomplished; not every pipeline deploys to an environment. Success is not business acceptance, UAT sign-off or operational approval.
+- Shared YAML templates and reusable components are explained in context where they contribute; they are not separate runnable catalogue entries.
+- Readable stage names and short explanations, not raw YAML, long logs or debugging consoles. Clear completion without exaggerated celebration.
+
+### 8.3 Simulation labelling
+
+Every walkthrough, pipeline simulation, artefact change and status indicator is an educational simulation and must be visibly labelled so it cannot be mistaken for a real pipeline execution, deployment, approval, validation or data change.
+
+## 9. Progress, Badges and Mission Debrief (Checkpoints 3 and 5)
+
+- **Persistence:** progress, current position and relevant in-progress state are saved in browser-local storage on the same browser and device. Do not imply cross-device or cross-browser sync.
+- **Tracking:** a guided scenario is marked complete automatically when finished. Learners manually mark freely explored destinations as explored. Display guided-scenario completion separately from manual exploration. Revisiting never loses progress.
+- **My Progress:** overall percentage and progress bar, plus a breakdown of guided-scenario status (completed, in progress, not started), destination status (completed, explored, not yet explored) and badges earned and remaining. Highlight Mission Debrief when all three scenarios are complete.
+- **Calculation:** overall progress = **50% guided scenarios + 50% explored destinations**. Show the underlying counts so the percentage is transparent. Define the destination denominator consistently with the Mission Map inventory (see §12).
+- **Badges** (subtle, professional, learning activity only):
+
+| Badge | Award condition |
+|---|---|
+| Package Explorer | Complete the From Change to Package walkthrough |
+| UAT Explorer | Complete the UAT walkthrough |
+| Production Journey Completed | Complete the PROD walkthrough |
+| Deployment Academy Graduate | Complete all three guided scenarios and the required learning journey |
+
+- **Mission Debrief:** accessible at any time and highlighted when all three scenarios are complete. Shows scenarios completed, destinations explored, badges, a short journey summary, a **downloadable completion summary** and a route back to the Mission Map.
+- **Completion summary:** completion status, overall progress, scenarios completed, destinations explored, badges earned and a short deployment-journey summary. No personal information unless the learner chooses to enter it.
+- **Reset:** a clearly labelled Academy-progress reset with confirmation, distinct from simulation reset.
+- Progress, badges and completion are never evidence of deployment authorisation, approval authority or operational competence.
+
+## 10. Visual Identity and Accessibility
+
+Use the approved palette:
 
 | Purpose | Colour |
 |---|---|
 | Base background | `#0B1220` |
 | Panels | `#151F32` |
 | Elevated panels | `#24334A` |
-| Primary accent | `#38BDF8` |
-| UAT / success | `#2DD4BF` |
-| PROD / artifact | `#A78BFA` |
-| Approvals | `#FBBF24` |
+| Primary accent / CI / AUTOMATED | `#38BDF8` |
+| UAT / success / OUTCOME | `#2DD4BF` |
+| PROD / artifact / DECISION–APPROVAL | `#A78BFA` |
+| Approvals and manual action (Checkpoint 2) / HUMAN ACTION (Checkpoint 3) | `#FBBF24` |
 | Failure | `#F87171` |
 | Muted / pending | `#94A3B8` |
 
 Design requirements:
 
-- Maintain readable typography and strong contrast.
-- Use colour consistently, but never rely on colour alone to communicate status or meaning.
-- Use purposeful, subtle animation.
-- Respect the user's `prefers-reduced-motion` setting.
-- Support keyboard navigation and visible focus states.
-- Use semantic HTML, accessible names and labels.
-- Ensure the layout remains usable at common desktop, tablet and narrower viewport sizes.
-- Avoid unnecessary visual clutter, excessive glow effects or motion that competes with the content.
+- Readable typography, strong hierarchy and contrast; restrained accents.
+- Use colour consistently, but never rely on colour alone to communicate environment, activity type or status; pair it with text labels and icons.
+- Purposeful, subtle animation; respect `prefers-reduced-motion`; no flashing or continuous distracting motion.
+- Keyboard-accessible controls with visible focus and active states.
+- Semantic HTML, accessible names and meaningful labels.
+- Desktop-first and responsive: usable at desktop, tablet and narrow widths. At small widths the map may use a compact list/route companion without making destinations too small to select.
+- Avoid unnecessary visual clutter and excessive glow.
 
-## 7. Functional Scope and Safety Boundaries
+## 11. Functional Scope and Safety Boundaries
 
 Deployment Academy is a learning and simulation experience. It must not perform real deployment operations.
 
 ### Do not implement
 
-- Live Azure DevOps integration.
+- Live Azure DevOps, Cloudsmith, Snowflake, JS7 or Power BI integration.
 - Actual pipeline triggering.
 - Real approval submission.
 - Credentials, tokens, secrets or authentication flows.
 - Live deployment monitoring or status claims.
 - Actual rollback or revert operations.
 - Any action that changes a real environment or production system.
+- Production-sensitive values or real customer/business data.
 
-Use fictional sample data for demonstrations and simulations. Label simulated actions and outcomes clearly so users cannot mistake them for real operational activity.
+Use fictional sample data. Clearly label all fictional data and simulated actions and outcomes. Do not create controls that appear to trigger a real deployment.
 
-Do not request or embed real credentials. Do not create controls that appear to trigger a real deployment.
+Recovery and incident content may explain concepts and authorised procedures based on the source documentation, but must not execute recovery operations or encourage learners to run a revert independently.
 
-Recovery and incident content may explain concepts and authorised procedures based on the source documentation, but must not execute recovery operations.
+Out of scope unless the owner changes the specifications: role-specific learning, quizzes, YAML authoring, detailed deployment logs, failure or troubleshooting simulations in the Pipeline Simulator, and live execution.
 
-## 8. Checkpoint Governance
+## 12. Open Decisions and Known Gaps
 
-The project is organised around five checkpoints. The checkpoints are the mechanism for agreeing product scope and decisions.
+Raise these with the project owner before implementing the affected area. Do not resolve them independently.
 
-- Checkpoints 1 and 2 are currently agreed.
-- Checkpoints 3, 4 and 5 must be treated as pending until the project owner confirms their finalisation.
-- Do not invent the contents or outcomes of pending checkpoints.
-- Do not mark a checkpoint complete on the owner's behalf.
-- Do not independently change an approved checkpoint decision.
-- If implementation reveals a conflict, missing requirement or necessary design change, raise it with the project owner before proceeding.
+1. **Deployment Control.** Checkpoints 1 and 3 and the brief specify nine destinations, including Deployment Control. Checkpoint 2 and the current prototype use eight, because the owner deferred Deployment Control for the Checkpoint 2 phase. Confirm that it is now reinstated before adding it.
+2. **Progress denominator.** Checkpoint 5 asks for the destination count to match the Mission Map inventory. Confirm whether it is nine (or eight while Deployment Control is deferred), and whether Command Base, Recovery and Mission Debrief count. Earlier owner decision: Recovery counts toward progress.
+3. **"Required learning journey"** in the Deployment Academy Graduate badge is not defined beyond the three guided scenarios.
+4. **Navigation labels.** Checkpoint 2 and Checkpoint 3 §4 list `Current Mission` and `Progress`; Checkpoint 5 and the brief specify `Pipeline Catalogue` and `My Progress`. This file follows Checkpoint 5, which owns navigation per the brief; Checkpoint 3 §14 says Checkpoint 2 governs navigation. Confirm.
+5. **Activity-label colours.** Checkpoint 3 uses violet for DECISION / APPROVAL and teal for OUTCOME, while Checkpoint 2 uses violet for PROD/artifact, teal for UAT/success and amber for approvals. Text labels must disambiguate; confirm the intended colour for approval gates.
+6. **Shared templates.** Checkpoint 4 requires templates to be explained in context, but the referenced templates (`templates/schemachange-deploy.yaml`, `templates/js7-deploy.yaml`, `templates/datafiles-deploy.yaml`, `templates/powerbi-deploy.yaml`, and `bricks/security-scan.yml@goldenbricks`) are not in the repository. Describe only what the calling YAML shows until the template sources are supplied.
+7. **Recovery destination content.** Checkpoint 3 allows failure and partial-outcome visuals in explanatory content, while Checkpoint 4 limits the simulator to successful runs. Confirm the intended depth of the Recovery & Incident Control destination.
+8. The runbook discrepancies in `docs/runbook-yaml-discrepancies.md` remain open with the runbook owner.
 
-After all five checkpoints are finalised, update this `CLAUDE.md` and the three agent definitions so they reflect the complete approved product specification. Until then, use this document as the current working baseline and clearly identify any pending decisions.
-
-## 9. Agent Responsibilities and Collaboration
+## 13. Agent Responsibilities and Collaboration
 
 The project has three specialist Claude agents in `.claude/agents/`:
 
 ### UI/UX Designer
 
-Owns:
-- Visual design and Mission Control identity.
-- Mission Map layout and interactions.
-- Screen hierarchy and navigation experience.
-- Motion, responsive behaviour and accessibility guidance.
-- Design review against approved checkpoints.
-
-The designer must not invent pipeline behaviour or change approved product decisions.
+Owns the learning experience, visual design and Mission Control identity, screen hierarchy, interaction design, accessibility guidance and design review against the approved checkpoints. Must not invent pipeline behaviour or change approved product decisions.
 
 ### Frontend Developer
 
-Owns:
-- Implementation of the standalone `index.html`.
-- HTML, CSS and vanilla JavaScript quality.
-- Functional navigation and interactions.
-- Responsive and accessible behaviour.
-- Direct-browser testing and implementation fixes.
-
-The developer must follow the single-file architecture and must not introduce a framework, build system or live deployment integration.
+Owns the standalone `index.html` implementation, HTML/CSS/vanilla JavaScript quality, functional behaviour, state persistence, responsiveness and direct-browser testing. Must follow the single-file architecture and must not introduce a framework, build system or live deployment integration.
 
 ### Technical Reviewer
 
-Owns:
-- Independent verification of pipeline and release-process accuracy.
-- Checking diagrams, explanations, triggers, approvals and environment flows against YAML and runbook evidence.
-- Identifying source conflicts and gaps.
-- Reviewing product safety boundaries and technical acceptance criteria.
-
-The reviewer must distinguish source-confirmed facts from inference and must report unresolved questions rather than guessing.
+Owns independent verification of pipeline accuracy and process explanations against YAML and runbook evidence, source conflicts and gaps, safety boundaries and technical acceptance criteria. Must independently verify technical claims rather than endorse the developer's work, distinguish source-confirmed facts from inference, and report unresolved questions rather than guessing.
 
 ### Collaboration rules
 
-- Use the specialist agents when their expertise is relevant.
-- Keep responsibilities distinct; the reviewer should independently verify technical accuracy rather than simply endorse the implementation.
+- Use the specialist agents when their expertise is relevant, and keep responsibilities distinct.
+- Visual approval is not technical approval; both are required.
 - Share relevant findings between agents.
 - Escalate conflicts, missing evidence and scope changes to the project owner.
-- The project owner has final authority over product decisions and checkpoint approval.
+- The project owner has final authority over product decisions and approval.
 
-## 10. Development and Quality Standards
+## 14. Development and Quality Standards
 
-- Inspect the existing repository and references before changing files.
-- Preserve useful existing work.
+- Inspect the existing repository and references before changing files; preserve useful existing work.
 - Keep the implementation as one standalone `index.html`.
-- Use semantic, maintainable HTML and clearly organised CSS and JavaScript.
-- Use descriptive names and comments where they improve maintainability.
+- Use semantic, maintainable HTML and clearly organised CSS and JavaScript with descriptive names and comments.
 - Avoid unnecessary complexity and fragile DOM manipulation.
-- Ensure visible controls have working behaviour; do not leave decorative controls that appear interactive.
-- Keep all content understandable to non-technical users without making technical explanations inaccurate.
+- Every visible control must work; do not leave decorative controls that appear interactive.
+- Keep content understandable to non-technical learners without making technical explanations inaccurate.
 - Do not fabricate pipeline steps, approval rules, release inputs, environment behaviour or operational outcomes.
-- Test by opening the HTML file directly in a modern browser.
-- Check navigation, interactions, keyboard access, focus states, responsive layout and reduced-motion behaviour.
-- Check for browser console errors.
+- Follow the build sequence and acceptance criteria in the consolidated brief (§14–15) and each checkpoint's acceptance criteria.
+- Test by opening the final HTML file directly in a modern browser: first-time and returning flows, every navigation path, Mission Map and Architecture interactions, walkthrough controls, catalogue simulations, persistence and resume, the boundary between simulation reset and progress reset, keyboard access and focus, responsive layout, reduced motion, and absence of console errors and network requests.
 - Have the Technical Reviewer verify deployment-related content against the source files.
-- Report what was implemented, what was tested, what remains incomplete and what requires an owner decision.
+- The developer reports what was implemented, what was tested and how, what remains incomplete, and what requires an owner decision.
 
-## 11. Current Development Phase
-
-The current immediate objective is the **Checkpoint 2 visual prototype**.
-
-Focus on:
-
-1. Mission Control visual identity.
-2. Interactive top-down Mission Map.
-3. Pipeline Architecture screen.
-4. Persistent navigation.
-5. Guided progression alongside free exploration.
-6. Responsive and accessible implementation.
-7. Accurate high-level architecture, with details verified against the source YAML and runbook.
-
-Do not build the complete learning curriculum or assume the requirements of Checkpoints 3–5 before those checkpoints are agreed.
-
-The integrated prototype review is Checkpoint 2.5 and remains pending until the project owner reviews and approves the prototype.
-
-## 12. How to Respond to the Project Owner
+## 15. How to Respond to the Project Owner
 
 Be practical, clear and evidence-led.
 
-When presenting a recommendation or implementation decision:
-
-- Explain the reason briefly.
+- Explain the reason for a recommendation briefly.
 - Separate confirmed facts from assumptions or suggestions.
 - Identify trade-offs when they matter.
 - Ask only for decisions that genuinely require the project owner's input.
 - Do not overwhelm the owner with implementation detail unless requested.
-- Do not claim something is complete or tested unless it actually is.
+- Do not claim something is complete, tested or approved unless it actually is.
 
-The objective is to build the approved Deployment Academy—not to expand the scope or redesign the product independently.
+The objective is to build the approved Deployment Academy, not to expand the scope or redesign the product independently.
