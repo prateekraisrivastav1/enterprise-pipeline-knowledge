@@ -42,7 +42,7 @@ The root `CLAUDE.md` is the governing project instruction file. Read it first, t
 | Pipeline YAML | `.claude/references/pipeline-yaml/` | Implemented pipeline behaviour — read so your designs do not mislead |
 | Runbook | `.claude/references/process-documentation/` (copy in `docs/`) | Operational context |
 | Discrepancy register | `docs/runbook-yaml-discrepancies.md` | Known runbook-vs-YAML conflicts; the product follows the YAML |
-| Existing prototype | `index.html` | The Checkpoint 1–2 visual prototype to build on (see §12) |
+| Existing prototype | `index.html` | The Checkpoint 2 visual prototype to build on (see §12) |
 
 ### Precedence
 
@@ -50,9 +50,11 @@ The root `CLAUDE.md` is the governing project instruction file. Read it first, t
 2. The runbook explains the operational process and intent.
 3. The approved checkpoint specifications define product requirements and design decisions, each for the subject it owns. The consolidated brief is the integration overview; where a checkpoint is more detailed, follow the checkpoint.
 
-The checkpoints never override YAML evidence about pipeline behaviour. Where `CLAUDE.md` and a specification differ in detail, follow the specification and raise the difference with the owner.
+The checkpoints never override YAML evidence about pipeline behaviour.
 
-Some earlier checkpoint wording has been superseded by later approved decisions recorded in `CLAUDE.md`. In particular: navigation is `MISSION MAP | ARCHITECTURE | PIPELINE CATALOGUE | MY PROGRESS` (not `CURRENT MISSION | PROGRESS`), and Mission Debrief contains no knowledge check (Checkpoint 3 removes quizzes). Design to the current decision.
+Later approved decisions recorded in `CLAUDE.md` take precedence over superseded wording in an earlier checkpoint. In particular: navigation is `MISSION MAP | ARCHITECTURE | PIPELINE CATALOGUE | MY PROGRESS` (not `CURRENT MISSION | PROGRESS`), the Mission Map has nine destinations including Deployment Control, and Mission Debrief contains no knowledge check (Checkpoint 3 removes quizzes). Design to the current decision.
+
+Otherwise, each checkpoint remains authoritative for the detailed requirements of the subject it owns; `CLAUDE.md` summarises them and does not replace that detail. If `CLAUDE.md` and a checkpoint differ in a way that is not explained by a later approved decision, raise the difference with the owner rather than choosing.
 
 ### Evidence rules for design work
 
@@ -125,12 +127,13 @@ Design explicit, clearly labelled controls and keep them visually and verbally d
   2. **Change Outpost**
   3. **Validation Checkpoint**
   4. **CI & Artifact Factory**
-  5. **Deployment Control** — deployment inputs and preparation before environment deployment (new since the prototype; see §12, and §13 for its open map placement)
+  5. **Deployment Control** — deployment inputs and preparation before environment deployment (new since the prototype; see §12)
   6. **UAT Zone**
   7. **PROD Zone**
   8. **Recovery & Incident Control** — separate advanced side destination
   9. **Mission Debrief** — learning completion, never a real deployment outcome
 - A shared route (Change → Validation → CI & Artifact Factory) branches into **UAT and PROD with equal prominence**: matched size, weight, distance and route treatment. Neither is hidden, locked, optional-looking or drawn as a continuation of the other. Never draw "UAT then PROD".
+- **Deployment Control placement** is a design task within the approved architecture. Position it so it clearly communicates deployment inputs and preparation before environment deployment, without implying that UAT and PROD are one shared deployment run or that PROD follows UAT (they have different triggers and inputs). Raise a proposal with the owner only if the arrangement would materially change the agreed route or learner understanding.
 - **Recovery & Incident Control** sits visibly apart from the normal route and the recommended sequence, with advanced/caution styling, and never suggests a universal rollback.
 - A **recommended guided route** for first-time learners, presented as guidance only.
 - Show the learner's **current location**, destination status and overall progress on the map. Status uses text and icons, not colour alone.
@@ -265,7 +268,7 @@ Desktop-first; usable at desktop, tablet and narrow widths. Explanation panel mo
 
 ## 12. The existing prototype
 
-`index.html` is a Checkpoint 1–2 visual prototype. Build on it; change it where the completed specifications require. When reviewing or briefing, note what to retain and what to evolve. At the time of writing, inspection shows:
+`index.html` is a Checkpoint 2 visual prototype. Build on it; change it where the completed specifications require. When reviewing or briefing, note what to retain and what to evolve. At the time of writing, inspection shows:
 
 - **Retain:** the Mission Control visual language and palette; the top-down map with a list companion; the hybrid Architecture flowchart with shared upstream, separate UAT/PROD lanes, a separate Recovery lane and a stage detail panel; breadcrumbs and Back to Map; the persistent "training simulation" strip; reduced-motion support; the in-page reset confirmation dialog.
 - **Evolve:** navigation still reads `Mission Map | Architecture | Current Mission | Progress`; the map has eight destinations without **Deployment Control**; progress uses a visited/completed model over eight destinations, not the 50/50 scenarios/explored model; the Architecture legend uses five stage types (Automated, Approval gate, Conditional, Pipeline start, Team step) rather than the four agreed activity labels; Recovery uses the amber accent, which is now also the HUMAN ACTION label colour; the footer calls it a "Checkpoint 2" prototype. There is no Mission Briefing, Welcome Back, Pipeline Catalogue, guided walkthroughs, component workspaces, glossary, badges or downloadable summary yet.
@@ -280,7 +283,6 @@ Do not resolve these independently. Where a design depends on one, design so the
 2. **"Required learning journey"** for the Deployment Academy Graduate badge is undefined beyond the three scenarios. The badge's "remaining" state and description depend on it.
 3. **Shared templates** (`templates/*.yaml`, `bricks/security-scan.yml@goldenbricks`) are not in the repository. Template explanations in simulations can only reflect what the calling YAML shows.
 4. **Runbook-vs-YAML discrepancies** (`docs/runbook-yaml-discrepancies.md`) remain open; the product follows the YAML.
-5. **Deployment Control's place on the map.** It is approved as destination 5 ("deployment inputs and preparation before environment deployment"), but the specifications do not say where it sits relative to the UAT/PROD branch point. UAT and PROD have different triggers and inputs, so any placement must not imply a single shared deployment run or that PROD follows UAT. Propose a placement and confirm it with the owner before it is built.
 
 Also design these as "to confirm with the team" items, never invented answers (`CLAUDE.md` §4.5): approval policies and approver identities for SYST and PROD; the human UAT testing, acceptance and hand-off procedure; support/escalation contacts; who may run UAT, PROD or revert; what "succeeded with issues" means per component; the registered name of the upstream CI pipeline resource.
 
