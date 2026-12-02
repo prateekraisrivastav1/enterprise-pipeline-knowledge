@@ -1,0 +1,1980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Deployment Academy: an educational, offline guide to the team's Azure DevOps deployment workflow. Training simulation only, not connected to live systems.">
+<title>Mission Map · Deployment Academy</title>
+<style>
+/* =========================================================================
+   DEPLOYMENT ACADEMY — Checkpoint 2 visual prototype
+   Single standalone file: HTML5 + CSS + vanilla JS + inline SVG.
+   No external resources, no network, works from file://.
+   ========================================================================= */
+
+/* ===== TOKENS ============================================================ */
+:root {
+  --bg: #0B1220;
+  --panel: #151F32;
+  --panel-2: #24334A;
+  --line: #2E3F5A;
+  --accent: #38BDF8;
+  --uat: #2DD4BF;
+  --prod: #A78BFA;
+  --approval: #FBBF24;
+  --fail: #F87171;
+  --muted: #94A3B8;
+  --text: #E2E8F0;
+  --text-strong: #F8FAFC;
+
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
+
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  --dur-fast: 150ms;
+  --dur: 200ms;
+  --ease: cubic-bezier(.2,.7,.3,1);
+
+  color-scheme: dark;
+}
+
+/* ===== BASE ============================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-top: 128px; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.55;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 2rem; line-height: 1.2; color: var(--text-strong); font-weight: 700; }
+h2 { font-size: 1.5rem; line-height: 1.25; color: var(--text-strong); font-weight: 650; }
+h3 { font-size: 1.125rem; line-height: 1.3; color: var(--text-strong); font-weight: 600; }
+a { color: var(--accent); }
+a:hover { color: var(--text-strong); }
+code {
+  font-family: var(--mono);
+  font-size: max(12px, .875em);
+  color: var(--accent);
+  background: rgba(56,189,248,.08);
+  padding: 0 .3em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+ul, ol { margin: 0; padding-left: 1.25rem; }
+li + li { margin-top: var(--s1); }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.micro { font-size: .75rem; line-height: 1.4; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+.small { font-size: .875rem; line-height: 1.45; }
+.muted { color: var(--muted); }
+.measure { max-width: 70ch; }
+
+/* Focus ring for every interactive element */
+:focus { outline: none; }
+:focus-visible {
+  outline: 3px solid var(--text-strong);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(56,189,248,.45);
+  border-radius: var(--radius-s);
+}
+/* Headings receive programmatic focus on route change; no ring needed for non-interactive targets. */
+[tabindex="-1"]:focus, [tabindex="-1"]:focus-visible { outline: none; box-shadow: none; }
+
+.icon { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; }
+.icon-lg { width: 20px; height: 20px; }
+
+/* ===== LAYOUT: app shell ================================================= */
+.skip-link {
+  position: absolute; left: var(--s4); top: -100px; z-index: 100;
+  background: var(--accent); color: var(--bg); font-weight: 700;
+  padding: var(--s3) var(--s4); border-radius: var(--radius-s); text-decoration: none;
+}
+.skip-link:focus { top: var(--s2); }
+
+.app-top { position: sticky; top: 0; z-index: 20; }
+.app-header {
+  display: flex; align-items: center; gap: var(--s5);
+  min-height: 64px; padding: 0 var(--s5);
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.brand {
+  display: flex; align-items: center; gap: var(--s3);
+  color: var(--text-strong); text-decoration: none; font-weight: 700;
+  letter-spacing: .12em; font-size: .875rem; white-space: nowrap; min-height: 44px;
+}
+.brand svg { width: 28px; height: 28px; }
+.primary-nav { flex: 1; display: flex; justify-content: center; }
+.primary-nav ul { list-style: none; margin: 0; padding: 0; display: flex; }
+.primary-nav li { margin: 0; }
+.primary-nav li + li { border-left: 1px solid var(--line); }
+.primary-nav a {
+  display: flex; align-items: center; gap: var(--s2);
+  min-height: 44px; padding: 0 var(--s4);
+  color: var(--text); text-decoration: none;
+  font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; font-weight: 600;
+  border-bottom: 2px solid transparent; white-space: nowrap;
+}
+.primary-nav a:hover { color: var(--text-strong); }
+.primary-nav a[aria-current] { color: var(--accent); font-weight: 700; border-bottom-color: var(--accent); }
+
+.header-meter {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  color: var(--text); text-decoration: none; min-height: 44px; justify-content: center;
+  font-size: .75rem; white-space: nowrap;
+}
+.header-meter:hover { color: var(--text-strong); }
+.meter-bar { width: 120px; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+.meter-bar { display: flex; }
+.meter-bar > span { display: block; height: 100%; background: var(--accent); width: 0; transition: width var(--dur) var(--ease); }
+.meter-bar > span.visited-seg, .progress-bar > span.visited-seg { background: rgba(56,189,248,.35); }
+
+.sim-strip {
+  display: flex; align-items: center; gap: var(--s2);
+  min-height: 32px; padding: var(--s1) var(--s5);
+  background: var(--panel-2); border-left: 3px solid var(--approval);
+  font-size: .8125rem; color: var(--text);
+}
+.sim-strip .icon { color: var(--approval); }
+
+main { display: block; max-width: 1440px; margin: 0 auto; padding: var(--s5) var(--s5) var(--s8); }
+main:focus { outline: none; }
+.screen { animation: screen-in var(--dur) var(--ease); }
+@keyframes screen-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.app-footer { max-width: 1440px; margin: 0 auto; padding: 0 var(--s5) var(--s6); color: var(--muted); font-size: .8125rem; }
+
+/* Shared components ------------------------------------------------------- */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--s5); }
+.card + .card { margin-top: var(--s4); }
+.eyebrow { color: var(--muted); }
+.screen-head { display: grid; gap: var(--s2); margin-bottom: var(--s5); }
+.screen-head p { max-width: 70ch; }
+
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-bottom: var(--s4); }
+.crumbs ol { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2); font-size: .875rem; }
+.crumbs li { margin: 0; display: flex; align-items: center; gap: var(--s2); }
+.crumbs li + li::before { content: "/"; color: var(--muted); }
+.crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
+.back-link { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; font-size: .875rem; font-weight: 600; text-decoration: none; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  min-height: 44px; min-width: 44px; padding: 0 var(--s4);
+  border-radius: var(--radius-s); border: 1px solid var(--accent);
+  background: transparent; color: var(--accent); font-weight: 600; font-size: .9375rem;
+  text-decoration: none; cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast);
+}
+.btn:hover { background: rgba(56,189,248,.12); color: var(--text-strong); }
+.btn-primary { background: var(--accent); color: var(--bg); }
+.btn-primary:hover { background: #7DD3FC; color: var(--bg); }
+.btn-danger-outline { border-color: var(--fail); color: var(--fail); }
+.btn-danger-outline:hover { background: rgba(248,113,113,.12); color: var(--text-strong); }
+.btn-danger { background: var(--fail); border-color: var(--fail); color: var(--bg); }
+.btn-danger:hover { background: #FCA5A5; color: var(--bg); }
+.btn[aria-pressed="true"] { background: rgba(45,212,191,.14); border-color: var(--uat); color: var(--text-strong); }
+.text-link { display: inline-flex; align-items: center; gap: var(--s1); min-height: 44px; font-weight: 600; font-size: .9375rem; }
+
+/* Status chip: icon + text, colour only reinforces */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--bg); font-size: .8125rem; font-weight: 600; white-space: nowrap; color: var(--text);
+}
+.chip.is-not-started { color: var(--muted); }
+.chip.is-visited { color: var(--accent); }
+.chip.is-completed { color: var(--uat); border-color: rgba(45,212,191,.5); }
+.chip.is-here { color: var(--text-strong); border-color: var(--accent); }
+.chip.is-start { color: var(--accent); border-color: var(--accent); text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
+.chip.is-previewing { color: var(--text-strong); border-color: var(--text-strong); }
+
+.tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: var(--radius-s); font-size: .8125rem; font-weight: 600;
+  border: 1px solid currentColor; background: var(--bg);
+}
+.tag-uat { color: var(--uat); }
+.tag-prod { color: var(--prod); }
+.tag-approval { color: var(--approval); }
+.tag-accent { color: var(--accent); }
+
+.callout-confirm {
+  background: var(--panel-2); border-left: 3px solid var(--approval); border-radius: var(--radius-s);
+  padding: var(--s4); display: grid; grid-template-columns: auto 1fr; gap: var(--s3); align-items: start;
+}
+.callout-confirm .icon { color: var(--approval); width: 20px; height: 20px; margin-top: 2px; }
+.callout-confirm h2, .callout-confirm h3, .callout-confirm h4 { font-size: 1rem; margin: 0 0 var(--s1); color: var(--text-strong); }
+.callout-confirm ul { color: var(--text); }
+
+.progress-bar { height: 10px; background: var(--panel-2); border-radius: 5px; overflow: hidden; display: flex; }
+.progress-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--uat)); transition: width var(--dur) var(--ease); }
+
+/* ===== MAP =============================================================== */
+.map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s5); align-items: start; }
+.map-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l); padding: var(--s3); overflow: hidden; }
+.mission-map { display: block; width: 100%; height: auto; }
+.map-side { display: grid; gap: var(--s4); }
+
+/* SVG layers */
+.terrain-minor { stroke: var(--accent); stroke-opacity: .06; }
+.terrain-major { stroke: var(--accent); stroke-opacity: .10; }
+.contour { fill: none; stroke: var(--accent); stroke-opacity: .09; stroke-width: 1; }
+.route-glow { fill: none; stroke-width: 12; stroke-opacity: .15; stroke-linecap: round; }
+.route-line { fill: none; stroke-width: 4; stroke-linecap: round; }
+.route-shared { stroke: var(--accent); }
+.route-uat { stroke: var(--uat); }
+.route-prod { stroke: var(--prod); }
+.route-recap { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
+.route-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: route-draw 900ms var(--ease) forwards; }
+@keyframes route-draw { to { stroke-dashoffset: 0; } }
+
+.map-pill-bg { fill: rgba(11,18,32,.88); stroke-width: 1; }
+.map-pill-text { font-size: 14px; font-weight: 600; fill: var(--text); letter-spacing: .02em; }
+.pill-uat .map-pill-bg { stroke: var(--uat); }
+.pill-uat .map-pill-text .k { fill: var(--uat); }
+.pill-prod .map-pill-bg { stroke: var(--prod); }
+.pill-prod .map-pill-text .k { fill: var(--prod); }
+.pill-adv .map-pill-bg { stroke: var(--approval); stroke-dasharray: 4 3; }
+.pill-adv .map-pill-text { fill: var(--approval); }
+.recap-label { font-size: 14px; fill: var(--muted); font-weight: 600; letter-spacing: .04em; }
+
+.map-node { cursor: pointer; }
+.map-node:focus, .map-node:focus-visible { outline: none; box-shadow: none; }
+.map-node .node-hit { fill: transparent; }
+.map-node .node-halo { fill: none; stroke: var(--node-accent); stroke-opacity: .3; stroke-width: 1; }
+.map-node .node-disc { fill: var(--panel); stroke: var(--node-accent); stroke-width: 2; stroke-opacity: .6; transition: stroke-opacity var(--dur-fast); }
+.map-node .node-tint { fill: var(--node-accent); opacity: 0; }
+.map-node .node-glyph { color: var(--node-accent); }
+.map-node .node-label { font-size: 18px; font-weight: 650; fill: var(--text-strong); text-anchor: middle; }
+.map-node .node-chip { font-size: 14px; font-weight: 600; fill: var(--muted); text-anchor: middle; }
+.map-node .node-focus { fill: none; stroke: var(--text-strong); stroke-width: 3; opacity: 0; }
+.map-node .node-focus-glow { fill: none; stroke: var(--accent); stroke-opacity: .45; stroke-width: 6; opacity: 0; }
+.map-node .node-selected { fill: none; stroke: var(--text-strong); stroke-width: 3; opacity: 0; }
+.map-node .node-label, .map-node .node-chip { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.map-node .num-center { display: none; }
+.map-node .num-center circle { fill: var(--panel-2); stroke: var(--node-accent); stroke-width: 2; }
+.map-node .num-center text { font-size: 40px; font-weight: 800; fill: var(--text-strong); text-anchor: middle; }
+.map-node .node-orbit { fill: none; stroke: var(--node-accent); stroke-width: 1.5; stroke-dasharray: 4 6; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.map-node .node-pin { opacity: 0; }
+.map-node .num-badge circle { fill: var(--panel-2); stroke: var(--line); }
+.map-node .num-badge text { font-size: 14px; font-weight: 700; fill: var(--text-strong); text-anchor: middle; }
+.map-node .status-badge circle { fill: var(--bg); stroke: var(--node-accent); stroke-width: 1.5; }
+.map-node .status-badge { color: var(--node-accent); }
+
+.map-node:hover .node-disc { stroke-opacity: 1; }
+.map-node:hover .node-label { text-decoration: underline; }
+.map-node.is-visited .node-disc { fill: var(--panel-2); stroke-opacity: 1; }
+.map-node.is-visited .node-chip { fill: var(--accent); }
+.map-node.is-completed .node-disc { stroke-width: 3; stroke-opacity: 1; }
+.map-node.is-completed .node-tint { opacity: .18; }
+.map-node.is-completed .node-chip { fill: var(--uat); }
+.map-node.is-current .node-orbit, .map-node.is-current .node-pin { opacity: 1; }
+.map-node.is-current .node-orbit { animation: orbit 12s linear infinite; }
+.map-node.is-selected .node-selected { opacity: 1; }
+.map-node:focus-visible .node-focus, .map-node:focus-visible .node-focus-glow { opacity: 1; }
+@keyframes orbit { to { transform: rotate(360deg); } }
+
+.node-adv .node-disc { stroke-dasharray: 6 4; }
+.adv-boundary { fill: rgba(251,191,36,.04); stroke: var(--approval); stroke-width: 2; stroke-dasharray: 8 6; stroke-opacity: .8; }
+
+.beacon-ring { fill: none; stroke: var(--accent); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: beacon 2.4s ease-out infinite; }
+.beacon-static { fill: none; stroke: var(--accent); stroke-width: 1; stroke-opacity: .45; }
+.beacon.is-calm .beacon-ring { animation: none; opacity: .55; }
+.beacon-flag rect { fill: rgba(56,189,248,.2); stroke: var(--accent); }
+.beacon-flag text { font-size: 13px; font-weight: 800; letter-spacing: .12em; fill: var(--text-strong); text-anchor: middle; }
+@keyframes beacon { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.25); opacity: 0; } }
+
+/* Preview panel */
+.preview { display: grid; gap: var(--s3); }
+.preview-empty { display: grid; gap: var(--s3); justify-items: start; }
+.preview .start-line { font-weight: 600; font-size: .9375rem; }
+.preview-actions { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; }
+
+/* Legend */
+.legend h2 { font-size: 1rem; margin-bottom: var(--s3); }
+.legend ul { list-style: none; padding: 0; display: grid; gap: var(--s2); font-size: .875rem; }
+.legend li { display: flex; align-items: center; gap: var(--s3); margin: 0; }
+.legend ul.states { display: block; columns: 2; column-gap: var(--s4); margin-top: var(--s3); }
+.legend ul.states li { margin-bottom: var(--s2); break-inside: avoid; }
+.legend svg.swatch { width: 40px; height: 14px; flex: none; }
+.legend .badge-demo { width: 22px; height: 22px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); display: inline-grid; place-items: center; font-size: .75rem; font-weight: 700; flex: none; }
+
+/* Route list companion (narrow screens) */
+.route-list { display: none; margin-top: var(--s4); }
+.route-list h2 { font-size: 1.125rem; margin-bottom: var(--s3); }
+.route-list ol { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s2); }
+.route-list li { margin: 0; }
+.route-list .subhead { margin: var(--s3) 0 var(--s1); color: var(--muted); font-size: .875rem; font-weight: 600; }
+.route-row {
+  width: 100%; min-height: 56px; display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: var(--s3);
+  padding: var(--s2) var(--s3); text-align: left; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--row-accent, var(--accent)); border-radius: var(--radius-m);
+}
+.route-row:hover { background: var(--panel-2); }
+.route-row[aria-expanded="true"] { border-color: var(--text-strong); border-left-color: var(--row-accent, var(--accent)); }
+.route-row .num { width: 28px; height: 28px; border-radius: 50%; background: var(--panel-2); display: grid; place-items: center; font-weight: 700; font-size: .8125rem; }
+.route-row .num.adv { width: auto; padding: 0 6px; border-radius: 6px; font-size: .75rem; color: var(--approval); }
+.route-row .glyph { color: var(--row-accent, var(--accent)); width: 22px; height: 22px; }
+.route-row .name { display: grid; gap: 2px; min-width: 0; }
+.route-row .name strong { color: var(--text-strong); }
+.route-row .name .chip { justify-self: start; }
+.route-row .name .sub { font-size: .8125rem; color: var(--muted); }
+.route-row .chev { color: var(--muted); transition: transform var(--dur-fast); }
+.route-row[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.row-preview { margin: var(--s2) 0 var(--s2) var(--s4); padding: var(--s4); background: var(--panel-2); border-radius: var(--radius-m); }
+
+/* ===== BRIEFINGS ========================================================= */
+.briefing { --dest-accent: var(--accent); }
+.briefing.theme-uat { --dest-accent: var(--uat); }
+.briefing.theme-prod { --dest-accent: var(--prod); }
+.briefing.theme-approval { --dest-accent: var(--approval); }
+.mission-note {
+  display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s4);
+  padding: var(--s3) var(--s4); border-radius: var(--radius-m); background: var(--panel-2); border-left: 3px solid var(--accent); font-weight: 600;
+}
+.brief-head { display: grid; gap: var(--s3); margin-bottom: var(--s5); }
+.brief-head .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.brief-head .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
+.brief-head .title-row svg.glyph { width: 40px; height: 40px; color: var(--dest-accent); flex: none; }
+.brief-head .purpose { font-size: 1.0625rem; max-width: 70ch; }
+.caution-banner {
+  display: grid; grid-template-columns: auto 1fr; gap: var(--s3); align-items: start;
+  padding: var(--s4); margin-bottom: var(--s5); border: 1px solid var(--approval); border-radius: var(--radius-m);
+  background: rgba(251,191,36,.12); color: var(--text-strong);
+}
+.caution-banner .icon { color: var(--approval); width: 22px; height: 22px; }
+.briefing.theme-approval .btn:not(.btn-primary) { border-color: var(--dest-accent); color: var(--dest-accent); }
+.briefing.theme-approval .btn:not(.btn-primary):hover { background: rgba(251,191,36,.12); color: var(--text-strong); }
+.briefing.theme-approval .brief-head .chip.is-visited { color: var(--dest-accent); border-color: rgba(251,191,36,.5); }
+.briefing.theme-approval .tech summary .chev { color: var(--dest-accent); }
+.brief-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.brief-card { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--dest-accent); border-radius: var(--radius-m); padding: var(--s5); display: grid; gap: var(--s3); align-content: start; }
+.brief-card h2 { font-size: 1.125rem; display: flex; align-items: center; gap: var(--s3); }
+.brief-card h2 .q { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--dest-accent); color: var(--dest-accent); display: grid; place-items: center; font-size: .8125rem; flex: none; }
+.brief-card p + p { margin-top: var(--s2); }
+
+.tech { margin-top: var(--s5); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-m); }
+.tech summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--s3);
+  min-height: 52px; padding: var(--s2) var(--s5); font-weight: 650; color: var(--text-strong); border-radius: var(--radius-m);
+}
+.tech summary::-webkit-details-marker { display: none; }
+.tech summary .chev { transition: transform var(--dur-fast); color: var(--accent); }
+.tech[open] summary .chev { transform: rotate(90deg); }
+.tech .tech-body { background: var(--panel-2); padding: var(--s5); border-radius: 0 0 var(--radius-m) var(--radius-m); display: grid; gap: var(--s3); }
+.tech .tech-body ul { display: grid; gap: var(--s2); }
+.source-line { font-family: var(--mono); font-size: .8125rem; color: var(--text); overflow-wrap: anywhere; }
+
+.brief-confirm { margin-top: var(--s5); }
+.brief-actions {
+  margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5);
+}
+.recap { margin-top: var(--s5); display: grid; gap: var(--s4); }
+.takeaways { display: grid; gap: var(--s2); }
+.later-note { color: var(--muted); font-size: .875rem; }
+
+/* ===== ARCHITECTURE ====================================================== */
+.arch-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: start; }
+.arch-tools { display: grid; gap: var(--s4); margin-bottom: var(--s5); }
+.filter-group { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.filter-group .label { margin-right: var(--s2); }
+.filter-btn {
+  min-height: 44px; padding: 0 var(--s4); border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 600; font-size: .875rem;
+  display: inline-flex; align-items: center; gap: var(--s2);
+}
+.filter-btn .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--f-col, var(--accent)); }
+.filter-btn[aria-pressed="true"] { border-color: var(--f-col, var(--accent)); background: var(--panel-2); color: var(--text-strong); box-shadow: inset 0 -3px 0 var(--f-col, var(--accent)); }
+.arch-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); font-size: .8125rem; color: var(--text); list-style: none; padding: 0; margin: 0; }
+.arch-legend li { margin: 0; display: flex; align-items: center; gap: var(--s2); }
+.arch-legend .sw { width: 34px; height: 18px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); flex: none; }
+.arch-legend .sw-approval { border: 2px solid var(--approval); clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); border-radius: 0; }
+.arch-legend .sw-cond { border: 1.5px dashed var(--muted); }
+.arch-legend .sw-manual { border-radius: 999px; background: var(--panel-2); }
+.arch-legend .sw-human { border: 1px solid var(--muted); border-style: double; border-width: 3px; }
+
+.lane { border: 1px solid var(--line); border-radius: var(--radius-l); background: rgba(21,31,50,.6); padding: var(--s4); }
+.lane-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s3); margin-bottom: var(--s3); }
+.lane-head h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; }
+.lane-head .lane-sub { font-size: .875rem; color: var(--text); }
+.lane-shared { border-top: 3px solid var(--accent); }
+.lane-shared .lane-head h2 { color: var(--accent); }
+.lane-uat { border-top: 3px solid var(--uat); --lane-col: var(--uat); }
+.lane-uat .lane-head h2 { color: var(--uat); }
+.lane-prod { border-top: 3px solid var(--prod); --lane-col: var(--prod); }
+.lane-prod .lane-head h2 { color: var(--prod); }
+.lane-recovery { border: 2px dashed var(--approval); background: rgba(251,191,36,.03); margin-top: var(--s5); --lane-col: var(--approval); }
+.lane-recovery .lane-head h2 { color: var(--approval); }
+.lane-shared { --lane-col: var(--accent); }
+
+.subrow-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; margin: var(--s1) 0 var(--s2); display: flex; align-items: center; gap: var(--s2); }
+.subrow-label .tag { text-transform: none; letter-spacing: 0; }
+.flow-row { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--s2); }
+.flow-row > li { margin: 0; display: flex; align-items: stretch; gap: var(--s2); flex: 1 1 0; min-width: 150px; max-width: 240px; }
+.flow-row > li + li { min-width: 180px; max-width: 270px; }
+.flow-row > li + li::before {
+  content: ""; align-self: center; width: 22px; height: 12px; flex: none;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 12'%3E%3Cpath d='M1 6h18M14 1l5 5-5 5' fill='none' stroke='%2338BDF8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.lane-recovery .flow-row > li + li::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 12'%3E%3Cpath d='M1 6h18M14 1l5 5-5 5' fill='none' stroke='%23FBBF24' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* Stage node */
+.stage {
+  position: relative; width: 100%; min-width: 0; min-height: 64px; text-align: left; cursor: pointer;
+  display: grid; gap: 4px; align-content: center;
+  padding: var(--s3) var(--s4); background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-m);
+  transition: opacity var(--dur), filter var(--dur), border-color var(--dur-fast), background var(--dur-fast);
+}
+.flow-row .stage { width: 100%; }
+.stage:hover { background: var(--panel-2); border-color: var(--lane-col, var(--accent)); }
+.stage .st-title { font-weight: 650; color: var(--text-strong); font-size: .9375rem; line-height: 1.3; }
+.stage .st-type { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: var(--muted); }
+.stage .st-type .icon { width: 14px; height: 14px; }
+.stage .st-cond { color: var(--text); background: var(--bg); border: 1px dashed var(--muted); border-radius: 4px; padding: 0 5px; }
+.stage .st-par { color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.stage-cond { border: 1.5px dashed var(--muted); }
+.stage-manual { border-radius: 999px; background: var(--panel-2); padding-left: var(--s5); padding-right: var(--s5); }
+.stage-human { border: 3px double var(--line); }
+.stage-approval { border: none; background: transparent; padding: 0; }
+.stage-approval::before {
+  content: ""; position: absolute; inset: 0; background: var(--approval);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+}
+.stage-approval .gate {
+  position: relative; display: grid; gap: 4px; align-content: center; min-height: 60px; height: calc(100% - 4px);
+  margin: 2px; padding: var(--s3) var(--s6); background: var(--gate-fill, var(--panel));
+  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 50%, calc(100% - 13px) 100%, 13px 100%, 0 50%);
+}
+.stage-approval .gate-inner { display: grid; gap: 4px; }
+.stage-approval:hover { background: transparent; }
+.stage-approval:hover .gate { --gate-fill: var(--panel-2); }
+.stage-approval .st-type { color: var(--approval); }
+.stage[aria-pressed="true"] { outline: 3px solid var(--text-strong); outline-offset: 2px; }
+.stage:focus-visible { outline: 3px solid var(--text-strong); outline-offset: 3px; box-shadow: 0 0 0 7px rgba(56,189,248,.45); }
+
+/* Lanes (UAT + PROD) aligned row by row with subgrid */
+.fork { position: relative; height: 64px; margin: 0 var(--s4); }
+.fork-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.fork-labels { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
+.fork-origin { position: absolute; left: 50%; top: 0; transform: translate(-50%, -2px); background: var(--bg); border: 1px solid var(--prod); color: var(--text-strong); border-radius: 999px; padding: 2px 12px; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.fork-note { font-size: .8125rem; font-weight: 600; padding: 0 var(--s2) var(--s1); justify-self: center; text-align: center; background: var(--bg); border-radius: 6px; }
+.fork-note.uat { color: var(--uat); }
+.fork-note.prod { color: var(--prod); }
+.split-note { display: none; }
+.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(14, auto); gap: 0 var(--s4); }
+.lanes > .lane { grid-row: 1 / span 14; display: grid; grid-template-rows: subgrid; min-width: 0; }
+.lane-col-list { display: contents; list-style: none; padding: 0; margin: 0; }
+.lane-col-list > li { margin: 0; display: flex; }
+.lane-col-list > li.arrow { justify-content: center; height: 28px; align-items: center; }
+.lane-col-list > li.arrow svg { width: 14px; height: 24px; color: var(--lane-col); }
+.lane-col-list > li.arrow.dashed svg path { stroke-dasharray: 3 3; }
+.lane-note { font-size: .8125rem; margin-top: var(--s1); }
+
+/* Route filter dimming (never hides) */
+.arch[data-filter]:not([data-filter="all"]) .stage { opacity: .35; filter: saturate(.3); }
+.arch[data-filter="shared"] .stage[data-route="shared"],
+.arch[data-filter="uat"] .stage[data-route="uat"],
+.arch[data-filter="prod"] .stage[data-route="prod"],
+.arch[data-filter="recovery"] .stage[data-route="recovery"] { opacity: 1; filter: none; box-shadow: 0 0 0 1px var(--lane-col), 0 0 10px -2px var(--lane-col); }
+.arch[data-filter="shared"] .stage-approval[data-route="shared"],
+.arch[data-filter="uat"] .stage-approval[data-route="uat"],
+.arch[data-filter="prod"] .stage-approval[data-route="prod"] { box-shadow: none; }
+.arch[data-filter]:not([data-filter="all"]) .lane { transition: opacity var(--dur); }
+.arch[data-filter="shared"] .lane:not(.lane-shared),
+.arch[data-filter="uat"] .lane:not(.lane-uat),
+.arch[data-filter="prod"] .lane:not(.lane-prod),
+.arch[data-filter="recovery"] .lane:not(.lane-recovery) { border-color: rgba(46,63,90,.5); }
+.arch[data-filter="shared"] .lane:not(.lane-shared) li.arrow,
+.arch[data-filter="uat"] .lane:not(.lane-uat) li.arrow,
+.arch[data-filter="prod"] .lane:not(.lane-prod) li.arrow,
+.arch[data-filter="recovery"] .lane:not(.lane-recovery) li.arrow,
+.arch[data-filter]:not([data-filter="all"]):not([data-filter="shared"]) .lane-shared .shared-link,
+.arch[data-filter]:not([data-filter="all"]):not([data-filter="shared"]) .lane-shared .flow-row > li + li::before,
+.arch[data-filter]:not([data-filter="all"]):not([data-filter="recovery"]) .lane-recovery .flow-row > li + li::before { opacity: .35; }
+.arch[data-filter]:not([data-filter="all"]) .fork { opacity: .5; }
+.arch[data-filter="uat"] .fork, .arch[data-filter="prod"] .fork, .arch[data-filter="shared"] .fork { opacity: 1; }
+
+.shared-link { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0; color: var(--accent); font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
+.shared-link svg { width: 14px; height: 24px; flex: none; }
+.flow-row > li.alongside::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 12'%3E%3Cpath d='M1 6h20' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-dasharray='3 3'/%3E%3C/svg%3E");
+}
+.flow-row .stage-manual { align-self: center; height: auto; min-height: 64px; }
+.lane-recovery .flow-row > li:last-child { max-width: 300px; flex-grow: 1.4; }
+.lane-recovery .flow-row > li:first-child { min-width: 200px; }
+.footnote { margin-top: var(--s5); font-size: .875rem; color: var(--muted); max-width: 90ch; }
+
+/* Detail panel */
+.detail { position: sticky; top: 120px; }
+.detail .card { display: grid; gap: var(--s3); }
+.detail dl { margin: 0; display: grid; gap: var(--s3); }
+.detail dt { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--muted); }
+.detail dd { margin: 2px 0 0; }
+.detail .src { border-top: 1px solid var(--line); padding-top: var(--s3); }
+.detail .eyebrow-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.inline-detail { width: 100%; margin-top: var(--s2); }
+.lane-col-list > li.has-detail { flex-direction: column; }
+
+/* ===== PROGRESS ========================================================== */
+.progress-layout { display: grid; gap: var(--s5); max-width: 900px; }
+.summary-card { display: grid; gap: var(--s3); }
+.big-pct { font-size: 2.5rem; font-weight: 800; color: var(--text-strong); line-height: 1; }
+.dest-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s2); }
+.dest-list li { margin: 0; }
+.dest-row {
+  display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: var(--s3);
+  padding: var(--s2) var(--s4); min-height: 56px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--row-accent, var(--accent)); border-radius: var(--radius-m);
+}
+.dest-row .num { width: 28px; height: 28px; border-radius: 50%; background: var(--panel-2); display: grid; place-items: center; font-weight: 700; font-size: .8125rem; }
+.dest-row .num.adv { width: auto; padding: 0 6px; border-radius: 6px; font-size: .75rem; color: var(--approval); }
+.dest-row .glyph { width: 22px; height: 22px; color: var(--row-accent, var(--accent)); }
+.dest-row .nm { font-weight: 600; color: var(--text-strong); min-width: 0; }
+.dest-row .row-right { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2); }
+.dest-row .nm .sub { display: block; font-weight: 400; color: var(--muted); font-size: .8125rem; }
+.list-subhead { margin: var(--s4) 0 var(--s2); font-size: .875rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.reset-card { display: grid; gap: var(--s3); justify-items: start; }
+.storage-note { color: var(--muted); font-size: .875rem; }
+
+/* ===== DIALOG ============================================================ */
+dialog.confirm-dialog {
+  border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); color: var(--text);
+  padding: var(--s5); width: min(92vw, 440px); box-shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+dialog.confirm-dialog::backdrop { background: rgba(11,18,32,.75); }
+.confirm-dialog h2 { font-size: 1.25rem; margin-bottom: var(--s2); }
+.confirm-dialog .dlg-actions { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s5); }
+.confirm-dialog.fallback-open { display: block; position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 60; }
+.dialog-fallback-backdrop { position: fixed; inset: 0; background: rgba(11,18,32,.75); z-index: 50; }
+
+/* ===== RESPONSIVE ======================================================== */
+@media (max-width: 1099px) {
+  .app-header { flex-wrap: wrap; gap: 0 var(--s4); padding: var(--s1) var(--s4); }
+  .primary-nav { order: 3; flex-basis: 100%; justify-content: flex-start; }
+  .header-meter { margin-left: auto; }
+  .map-layout, .arch-layout { grid-template-columns: minmax(0, 1fr); }
+  .map-side { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .detail { position: static; }
+  html { scroll-padding-top: 170px; }
+}
+@media (max-width: 899px) {
+  .brief-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  main { padding: var(--s4) var(--s4) var(--s7); }
+  .app-footer { padding: 0 var(--s4) var(--s6); }
+  .app-top { position: static; }
+  html { scroll-padding-top: 16px; }
+  .app-header { padding: var(--s1) var(--s4); }
+  .primary-nav ul { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .primary-nav li + li { border-left: 0; }
+  .primary-nav a { padding: 0 var(--s2); }
+  .brand { letter-spacing: .08em; }
+  .sim-strip { padding: var(--s1) var(--s4); }
+  h1 { font-size: 1.625rem; }
+  .route-list { display: block; }
+  .map-preview-card { display: none; }
+  .map-side { grid-template-columns: minmax(0, 1fr); }
+  .flow-row { flex-direction: column; flex-wrap: nowrap; }
+  .flow-row > li, .flow-row > li + li { flex-direction: column; align-items: stretch; max-width: none; min-width: 0; }
+  .flow-row > li + li::before { transform: rotate(90deg); align-self: center; height: 22px; }
+  .flow-row .stage { width: 100%; }
+  .fork { display: none; }
+  .split-note { display: block; margin: var(--s4) 0 var(--s2); padding: var(--s3) var(--s4); background: var(--panel-2); border-radius: var(--radius-m); font-weight: 600; }
+  .lanes { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: var(--s4); }
+  .lanes > .lane { grid-row: auto; display: block; }
+  .lane-col-list { display: grid; }
+  .dest-row { grid-template-columns: auto 1fr; }
+  .dest-row .glyph { display: none; }
+  .dest-row .row-right { grid-column: 2; justify-content: flex-start; }
+  .route-row { grid-template-columns: auto 1fr auto; }
+  .route-row .glyph { display: none; }
+}
+@media (max-width: 599px) {
+  .map-node .node-label, .map-node .node-chip, .map-pill, .recap-label, .beacon-flag { display: none; }
+  .map-node .num-badge, .map-node .node-glyph, .map-node .status-badge, .map-node .node-pin { display: none; }
+  .map-node .num-center { display: inline; }
+  .map-node.node-adv .num-center text { font-size: 26px; transform: translateY(-4px); }
+  .header-meter .meter-bar { width: 80px; }
+}
+
+/* ===== MOTION PREFERENCE ================================================= */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .beacon-ring { animation: none !important; opacity: .55; }
+  .map-node.is-current .node-orbit { animation: none !important; }
+  .route-draw { animation: none !important; stroke-dashoffset: 0; }
+  .screen { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+
+<!-- ===== LAYOUT: persistent header, navigation and simulation badge ===== -->
+<div class="app-top">
+  <header class="app-header">
+    <a class="brand" href="#/map" aria-label="Deployment Academy, go to Mission Map">
+      <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="13" fill="none" stroke="#38BDF8" stroke-width="2"/><circle cx="16" cy="16" r="6" fill="none" stroke="#A78BFA" stroke-width="2"/><path d="M16 3v6M16 23v6M3 16h6M23 16h6" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>DEPLOYMENT ACADEMY</span>
+    </a>
+    <nav class="primary-nav" aria-label="Primary">
+      <ul id="nav-list"></ul>
+    </nav>
+    <a class="header-meter" href="#/progress" id="header-meter">
+      <span id="header-meter-text">0 of 8 complete</span>
+      <span class="meter-bar" aria-hidden="true"><span id="header-meter-bar"></span><span id="header-meter-visited" class="visited-seg"></span></span>
+    </a>
+  </header>
+  <div class="sim-strip" id="sim-strip">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <span><strong>Training simulation</strong> — not connected to live systems</span>
+  </div>
+</div>
+
+<main id="main" tabindex="-1"></main>
+
+<footer class="app-footer">
+  Deployment Academy is an educational prototype (Checkpoint 2). It cannot start, approve or change any pipeline or environment. Where the runbook and pipeline YAML differ, this academy follows the YAML.
+</footer>
+
+<div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+<!-- Reset confirmation dialog (in-page, accessible; never window.confirm) -->
+<dialog class="confirm-dialog" id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-dialog-desc">
+  <form method="dialog">
+    <h2 id="reset-dialog-title">Reset all progress?</h2>
+    <p id="reset-dialog-desc">This clears visited and completed destinations saved in this browser. It can't be undone.</p>
+    <div class="dlg-actions">
+      <button class="btn" value="cancel" id="reset-cancel" autofocus>Cancel</button>
+      <button class="btn btn-danger" value="reset" id="reset-confirm">Reset progress</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+/* =========================================================================
+   DEPLOYMENT ACADEMY — application script
+   Sections: UTIL · ICONS · DATA (destinations, architecture) · PROGRESS ·
+             NAV · MAP · BRIEFINGS · ARCHITECTURE · PROGRESS SCREEN ·
+             DIALOG · ROUTER · EVENTS · INIT
+   All content lives in the DATA objects so it can be edited without
+   touching rendering code. Facts are restricted to the owner-approved
+   brief (pipeline YAML first, runbook second).
+   ========================================================================= */
+(function () {
+  'use strict';
+
+  /* ===== UTIL ============================================================ */
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  /** Escape text, then turn `backticks` into <code> (for YAML identifiers). */
+  function fmt(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
+  /** Render a string as <p> or an array as <ul>. */
+  function block(content) {
+    if (Array.isArray(content)) return '<ul>' + content.map(function (i) { return '<li>' + fmt(i) + '</li>'; }).join('') + '</ul>';
+    return '<p>' + fmt(content) + '</p>';
+  }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  var reducedMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var narrowQuery = window.matchMedia ? window.matchMedia('(max-width: 767px)') : null;
+  function isNarrow() { return !!(narrowQuery && narrowQuery.matches); }
+
+  function announce(msg) {
+    var el = $('#announcer');
+    el.textContent = '';
+    window.setTimeout(function () { el.textContent = msg; }, 30);
+  }
+
+  /* ===== ICONS (24×24 stroke paths, reused in HTML and SVG) ============== */
+  var GLYPH_PATHS = {
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-11 7"/>',
+    shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+    box: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5L12 12l9-4.5M12 12v9"/>',
+    flask: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M7.5 15h9"/>',
+    server: '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01M12 7h5M12 17h5"/>',
+    caution: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7M8 11h7"/>',
+    map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
+    arch: '<rect x="3" y="3" width="7" height="5" rx="1"/><rect x="14" y="16" width="7" height="5" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/><path d="M6.5 8v8M6.5 12h11v4"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    progress: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    chevron: '<path d="M9 6l6 6-6 6"/>',
+    back: '<path d="M15 6l-6 6 6 6"/>',
+    arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    gate: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/>',
+    people: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14c2.8 0 5 2.2 5 5"/>',
+    branchIf: '<path d="M4 12h6l4-6h6M10 12l4 6h6"/>',
+    question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>',
+    stNot: '<circle cx="12" cy="12" r="7"/>',
+    stVisited: '<circle cx="12" cy="12" r="7"/><path d="M12 5a7 7 0 0 1 0 14z" fill="currentColor"/>',
+    stDone: '<circle cx="12" cy="12" r="8"/><path d="M8 12.5l2.7 2.7L16.5 9.5"/>',
+    pin: '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',
+    reset: '<path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"/>'
+  };
+  function icon(name, cls, extra) {
+    return '<svg class="' + (cls || 'icon') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"' + (extra || '') + '>' + GLYPH_PATHS[name] + '</svg>';
+  }
+
+  /* ===== DATA: status vocabulary ========================================= */
+  var STATUS = {
+    'not-started': { label: 'Not started', icon: 'stNot' },
+    'visited': { label: 'Visited', icon: 'stVisited' },
+    'completed': { label: 'Completed', icon: 'stDone' }
+  };
+
+  /* ===== DATA: destinations (exactly eight) ============================== */
+  // order: 1–7 recommended route; null = advanced (off the normal route).
+  // accent: CSS token used for the destination. map: SVG position/radius.
+  var DESTINATIONS = [
+    {
+      id: 'command-base', order: 1, name: 'Command Base', subtitle: 'Start Here', accent: 'accent', glyph: 'flag',
+      map: { cx: 110, cy: 350, r: 46, lines: ['Command Base'], pos: 'below' },
+      purpose: 'Get oriented: what this academy covers, how to move around, and the safety boundary.',
+      archRoute: null,
+      cards: {
+        happening: 'You are starting a guided tour of how a change travels from a developer\'s branch to the UAT and PROD environments. The map shows every destination. The numbered route is a suggested order, and you can go anywhere at any time.',
+        why: 'Deployments involve several pipelines, automated checks and human approvals. Knowing how they fit together means you don\'t have to rely on one person to explain each step.',
+        me: [
+          'This is a learning tool only. It is not connected to Azure DevOps and cannot start, approve or change anything.',
+          'Reading about a step here does not mean you are authorised to perform it. Real permissions are set by the organisation.',
+          'Your progress is saved in this browser only.'
+        ],
+        next: 'Head to the Change Outpost to see how a change starts as a branch and a pull request, or open Architecture to see the whole flow on one screen.'
+      },
+      technical: [
+        'The deployment workflow is defined by Azure DevOps pipeline YAML files. Where the runbook and the YAML differ, this academy follows the YAML.',
+        'Pipelines on the normal route: `azure-pipeline-CI.yaml` (PR checks), `actuarial-it-CI.yaml` (post-merge packaging), `actuarial-it-uat.yaml` (UAT) and `actuarial-it-prod.yaml` (PROD).',
+        'Separate advanced pipeline: `actuarial-it-prod-revert.yaml` (limited recovery).'
+      ],
+      source: 'Pipeline YAML set · runbook',
+      confirm: []
+    },
+    {
+      id: 'change-outpost', order: 2, name: 'Change Outpost', accent: 'accent', glyph: 'branch',
+      map: { cx: 295, cy: 350, r: 46, lines: ['Change', 'Outpost'], pos: 'below' },
+      purpose: 'A change starts on a branch and is proposed through a pull request (PR) to main.',
+      archRoute: 'shared',
+      cards: {
+        happening: 'A developer makes changes on their own branch, then raises a pull request (PR) asking to merge them into the main branch. The PR is reviewed, and its title includes the Jira story the change belongs to.',
+        why: 'A PR lets others see and review a proposed change before it becomes part of main. The Jira story links the change to the work it delivers; later, the packaging pipeline reads the story and PR to identify the change.',
+        me: [
+          'Raising or merging a PR does not deploy anything to UAT or PROD.',
+          'Include the Jira story in the PR title, as the runbook asks.'
+        ],
+        next: 'Raising the PR starts automated PR checks at the Validation Checkpoint. After review, the PR is merged into main, which can start post-merge packaging.'
+      },
+      technical: [
+        'PRs target the `main` branch.',
+        'Merging makes the change part of `main`. A merge is not a deployment.',
+        'The post-merge packaging pipeline (`actuarial-it-CI.yaml`) runs only when the merge changes files under `snowflake/**`, `js7/**`, `data/**` or `pbi/**`.'
+      ],
+      source: 'Runbook (PR process) · actuarial-it-CI.yaml (trigger)',
+      confirm: ['PR review rules (who reviews and how many approvals a PR needs) are not described in the pipeline files.']
+    },
+    {
+      id: 'validation', order: 3, name: 'Validation Checkpoint', accent: 'accent', glyph: 'shield',
+      map: { cx: 480, cy: 350, r: 46, lines: ['Validation', 'Checkpoint'], pos: 'below' },
+      purpose: 'Automated PR checks review a proposed change before merge. They do not deploy anything.',
+      archRoute: 'shared',
+      cards: {
+        happening: 'When a PR targeting main is raised or updated, a PR validation pipeline runs automatic checks on the changed files: file formats, naming rules, folder structure, environment-specific values, code quality analysis and a security scan.',
+        why: 'Catching problems before merge keeps main clean and stops changes that break the team\'s rules from reaching packaging.',
+        me: [
+          'Passing PR checks is not a deployment. Nothing reaches UAT or PROD at this stage, and no Cloudsmith package is built here.',
+          'If a required check fails, the runbook says the PR is blocked. Fix the issue and update the PR.'
+        ],
+        next: 'Once the PR is reviewed and merged into main, post-merge CI can start at the CI & Artifact Factory.'
+      },
+      technical: [
+        'Pipeline: `azure-pipeline-CI.yaml`. `trigger: none` (no ordinary CI trigger); `pr` trigger on `main`, with `README.md` excluded from the trigger paths.',
+        'Checks: `Validate Changed JSON Files`, `Check File Types`, `Check Naming Convention`, `Check No Environment-Specific Folders`, `Check No Env Tokens In Filenames`, `Check Prefix Matches SQL Content`, `Check Folder Path Matches Schema`, plus SonarQube analysis, plus a security scan (SAST) from the shared golden-bricks template.',
+        'This pipeline does not deploy and does not build the Cloudsmith package.'
+      ],
+      source: 'azure-pipeline-CI.yaml · PR validation steps',
+      confirm: []
+    },
+    {
+      id: 'ci-artifact', order: 4, name: 'CI & Artifact Factory', accent: 'prod', ring: 'accent', glyph: 'box',
+      map: { cx: 670, cy: 350, r: 50, lines: ['CI & Artifact', 'Factory'], pos: 'below' },
+      purpose: 'After merge, the change is packaged into one bundle per story and PR and stored in Cloudsmith.',
+      archRoute: 'shared',
+      cards: {
+        happening: 'After a merge to main that changes Snowflake, JS7, data or Power BI files, a separate CI pipeline runs. It reads the Jira story and PR, works out which kinds of component changed, packages only those, and uploads a single bundle to Cloudsmith, an artifact store.',
+        why: 'Deployment pipelines need a prepared package to work from. The UAT and PROD pipelines both download their content from these stored bundles.',
+        me: [
+          'This is a different pipeline from the PR checks. It runs after merge, not on the PR.',
+          'Each bundle holds the "before" and "after" versions of the changed files. The "before" versions are what make a limited revert possible later.',
+          'Bundles are named after the story and PR, for example a version like AIST-NNNN-PR-N.'
+        ],
+        next: 'Here the route splits. UAT can start automatically when this CI run completes, or be run manually. PROD is a separate, manual release run that later reads these bundles.'
+      },
+      technical: [
+        'Pipeline: `actuarial-it-CI.yaml`. Trigger on `main` only for paths `snowflake/**`, `js7/**`, `data/**`, `pbi/**`; `pr: none`.',
+        'Stages: `ExtractInfo` (Extract PR Info & Detect Changes) → `Snowflake` / `JS7` / `Scripts` / `PowerBI` (each only if that type changed) → `CloudsmithBundle` (runs on `succeededOrFailed()`). `Summary` depends on `ExtractInfo` and the packaging stages (not on `CloudsmithBundle`) and runs with `always()`.',
+        'Package name `actuarial-it`, version `AIST-NNNN-PR-N` — one bundle per story/PR.',
+        'Bundle contents: `before-pr` and `after-pr` content per component, plus `manifest.json` (story, PR, build, commit, branch, timestamp — per the runbook).'
+      ],
+      source: 'actuarial-it-CI.yaml · ExtractInfo, Snowflake, JS7, Scripts, PowerBI, CloudsmithBundle, Summary',
+      confirm: []
+    },
+    {
+      id: 'uat', order: 5, name: 'UAT Zone', accent: 'uat', glyph: 'flask',
+      map: { cx: 980, cy: 180, r: 58, lines: ['UAT Zone'], pos: 'above' },
+      purpose: 'The UAT pipeline prepares a story\'s packaged change for UAT and deploys it after a human approval.',
+      startCondition: 'Starts after post-merge CI (or manual run)',
+      archRoute: 'uat',
+      cards: {
+        happening: 'The UAT pipeline gets the story and PR from the completed CI run, downloads the bundle from Cloudsmith, swaps DEV settings for UAT settings, and runs a Snowflake dry run if there is Snowflake content. After an approval step, it deploys each component that has content and is switched on, then publishes a summary.',
+        why: 'UAT is an environment separate from production where the team can deploy and check a change. The approval step means a person agrees before anything is deployed there.',
+        me: [
+          'UAT can start automatically when post-merge CI finishes. A person can also run it manually where permitted.',
+          'By default, only the triggering PR\'s bundle is deployed. A setting can combine all PRs for the story; the latest PR wins for each file.',
+          'JS7 calendars and schedules are off by default.',
+          'A successful run is not the same as business acceptance. Read the deployment summary: some components can succeed while others fail.'
+        ],
+        next: 'After the run, the team\'s UAT testing and sign-off happen outside the pipeline. UAT does not start PROD: a production release is a separate manual run.'
+      },
+      technical: [
+        'Pipeline: `actuarial-it-uat.yaml`. `trigger: none`, `pr: none`. Pipeline-resource trigger when the upstream CI pipeline (resource source `actuarial-it-snowflake-CI`, branch `main`) completes; manual runs possible.',
+        'Inputs (defaults): `deploySnowflake` true, `deployJS7` true, `deployDataFiles` true, `deployPowerBIReports` true, `deployJS7CalendarsAndSchedules` false, `combineAllPRsForStory` false.',
+        'Stages: `Resolve` (Resolve CI Artifacts) → `PrepareUAT` → `DryRun` (only if Snowflake content) → `ApproveDeployment` (Azure DevOps environment `SYST`; the runbook calls it SYST approval for UAT) → `DeploySnowflake` / `DeployJS7` / `DeployDataFiles` / `DeployPowerBI` (each only if content exists and its toggle is on; can run in parallel) → `DeploymentSummary` (runs on `succeededOrFailed()`).',
+        'PrepareUAT: downloads the bundle(s) from Cloudsmith, transforms DEV→UAT values, sorts Snowflake files and publishes a UAT deployment artifact. The dry run uses schemachange.'
+      ],
+      source: 'actuarial-it-uat.yaml · Resolve → DeploymentSummary',
+      confirm: [
+        'Human UAT testing, acceptance and hand-off after the pipeline run are not defined in the sources.',
+        'Who can approve the SYST approval step, and the approval policy, are configured outside the YAML.',
+        'The registered Azure DevOps name of the post-merge CI pipeline (the UAT trigger watches `actuarial-it-snowflake-CI`).'
+      ]
+    },
+    {
+      id: 'prod', order: 6, name: 'PROD Zone', accent: 'prod', glyph: 'server',
+      map: { cx: 980, cy: 520, r: 58, lines: ['PROD Zone'], pos: 'below' },
+      purpose: 'A production release is a deliberate, manual pipeline run for one or more named stories.',
+      startCondition: 'Separate manual release run',
+      archRoute: 'prod',
+      cards: {
+        happening: 'A permitted person starts the PROD pipeline by hand, giving a release number and the Jira stories to include. The pipeline checks those inputs, downloads every bundle for those stories, combines them using the latest PR version of each file, removes excluded files, applies production settings, and runs a Snowflake dry run if relevant. After a human approval, it deploys the enabled components. If at least one component deploys successfully, the files from the successful components are committed to the prod branch and the release is tagged.',
+        why: 'Production is the live environment. A manual start, named stories, input checks and a human approval make each release deliberate and reviewed.',
+        me: [
+          'Not an automatic continuation of UAT. A PROD release is its own manual run.',
+          'Reading about this step doesn\'t mean you are authorised to start or approve it.',
+          '"Dry run only" prepares the package and runs the Snowflake dry run, then stops: no approval, no deployment, no prod branch update. It does not test JS7, data files or Power BI.',
+          'Only files from components that deployed successfully (or with issues) are committed to the prod branch.'
+        ],
+        next: 'If at least one component deployed successfully, the pipeline commits those components\' files to the prod branch and tags the release release/<release number>. A tag does not mean every component succeeded. If something goes wrong in production, stop and follow the team\'s support and escalation process. See Recovery & Incident Control (advanced).'
+      },
+      technical: [
+        'Pipeline: `actuarial-it-prod.yaml`. Manual only: `trigger: none`, `pr: none`.',
+        'Inputs: `releaseNumber` (required), `jiraStories` (comma-separated, at least one), `deploySnowflake` / `deployJS7` / `deployDataFiles` / `deployPowerBIReports` default true, `deployJS7CalendarsAndSchedules` false, `dryRunOnly` false, `filesToExclude` (patterns).',
+        'Stages: `Resolve` (Validate Input Stories: release number required and only A–Z a–z 0–9 . _ -; stories must match AIST-NNNN; at least one; duplicates removed) → `PreparePROD` → `DryRun` (if Snowflake content) → `ApproveDeployment` (environment `PROD`; skipped when `dryRunOnly`) → `DeploySnowflake` / `DeployJS7` / `DeployDataFiles` / `DeployPowerBI` (toggles + content; parallel; skipped when `dryRunOnly`) → `MergeToProd`.',
+        'PreparePROD: downloads all bundles for the stories, consolidates with the latest PR version per file, applies exclusions after consolidation, transforms DEV→PROD, applies `prod-replacements.json`, sorts Snowflake files.',
+        '`MergeToProd` commits only files from component stages that `Succeeded` / `SucceededWithIssues` to the prod branch and tags `release/{releaseNumber}`; runs only if at least one component stage succeeded and not `dryRunOnly`.',
+        'Runbook: the Release Manager reviews dry-run results at the PROD approval.'
+      ],
+      source: 'actuarial-it-prod.yaml · Resolve → MergeToProd',
+      confirm: ['Who can approve the PROD approval step, and the approval policy, are configured outside the YAML.']
+    },
+    {
+      id: 'debrief', order: 7, name: 'Mission Debrief', accent: 'accent', glyph: 'book',
+      map: { cx: 1140, cy: 350, r: 42, lines: ['Mission', 'Debrief'], pos: 'left' },
+      purpose: 'Recap what you\'ve explored. This is a learning summary, not a deployment result.',
+      archRoute: null,
+      cards: {
+        happening: 'You\'ve reached the end of the recommended route. This page recaps your learning. It does not reflect any real deployment.',
+        why: 'Pulling the pieces together helps the whole journey make sense: checks, packaging, two separate environment pipelines, and the human steps between them.',
+        me: 'Revisit any destination whenever you need a refresher. Your progress stays in this browser.',
+        next: 'Explore the Architecture screen for the whole picture, or visit the advanced Recovery & Incident Control destination.'
+      },
+      takeaways: [
+        'PR checks run before merge and do not deploy anything.',
+        'Post-merge CI packages changed components into one Cloudsmith bundle per story and PR.',
+        'UAT can start automatically after post-merge CI (or manually). PROD is always a separate manual release run.',
+        'Both UAT and PROD have a human approval step before deployment.',
+        'A successful pipeline run is not the same as business acceptance.',
+        'Recovery is limited and governed. Follow the team\'s support and escalation process.'
+      ],
+      technical: [],
+      source: '',
+      confirm: []
+    },
+    {
+      id: 'recovery', order: null, name: 'Recovery & Incident Control', accent: 'approval', glyph: 'caution',
+      map: { cx: 560, cy: 566, r: 40, lines: ['Recovery &', 'Incident Control'], pos: 'below' },
+      purpose: 'Advanced: how the limited, separate revert pipeline fits in, and why you never run it alone.',
+      archRoute: 'recovery',
+      cards: {
+        happening: 'There is a separate, manually started revert pipeline. It takes the "before" version of files from a story\'s bundle, prepares them for production and runs a dry run. Only if the dry run succeeded and "dry run only" is switched off does it deploy the revert to PROD.',
+        why: 'If a production change causes problems, the team needs a controlled way to put earlier versions of certain Snowflake objects back.',
+        me: [
+          'It is not a universal rollback. It only reverts Snowflake repeatable (R__) scripts. Versioned (V__) migrations cannot be reverted by it.',
+          '"Dry run only" is on by default.',
+          'If you suspect a production problem, stop. Don\'t retry or revert on your own: follow the team\'s support and escalation process.'
+        ],
+        next: 'The team decides on any recovery action through its established process. This academy never runs recovery.'
+      },
+      technical: [
+        'Pipeline: `actuarial-it-prod-revert.yaml`. Manual only (`trigger: none`, `pr: none`). Not part of the normal release route.',
+        'Inputs: `jiraStory`, `prNumber` (optional), `revertScope` (default `SELECTED`), `filesToRevert`, `dryRunOnly` (default `true`).',
+        'Stages: `Identify` (uses `before-pr` content) → `Prepare` (DEV→PROD transform and sort) → `DryRun` → `DeployRevert` (environment `PROD`; only if the dry run succeeded and not `dryRunOnly`).',
+        'Scope: Snowflake `R__` repeatable scripts only; `V__` versioned migrations cannot be reverted.'
+      ],
+      source: 'actuarial-it-prod-revert.yaml · Identify → DeployRevert',
+      confirm: [
+        'Support and escalation contacts for production issues.',
+        'Who may run the revert pipeline.',
+        '`DeployRevert` targets the same Azure DevOps environment (`PROD`) as the PROD approval. Whether approval checks on that environment apply, and who approves, is configured outside the YAML. Confirm with the team.'
+      ]
+    }
+  ];
+  var DEST_BY_ID = {};
+  DESTINATIONS.forEach(function (d) { DEST_BY_ID[d.id] = d; });
+  // Recommended order: 1–7, then the advanced destination.
+  var RECOMMENDED = DESTINATIONS.slice().sort(function (a, b) {
+    return (a.order || 99) - (b.order || 99);
+  }).map(function (d) { return d.id; });
+
+  /* ===== DATA: pipeline architecture stages ============================== */
+  // type: auto | approval | conditional | manual | human
+  var STAGE_TYPES = {
+    auto: { label: 'Automated', icon: 'gear' },
+    approval: { label: 'Approval gate', icon: 'gate' },
+    conditional: { label: 'Conditional', icon: 'branchIf' },
+    manual: { label: 'Manual start', icon: 'play' },
+    human: { label: 'Team step', icon: 'people' }
+  };
+  var LANES = {
+    shared: { label: 'Shared route', sub: 'Every change follows this path.' },
+    uat: { label: 'UAT lane', sub: 'Starts after post-merge CI (or manual run)' },
+    prod: { label: 'PROD lane', sub: 'Manual start only · not an automatic continuation of UAT' },
+    recovery: { label: 'Recovery lane', sub: 'Advanced · separate manual pipeline · not part of normal route' }
+  };
+
+  var STAGES = [
+    // ---- Shared: before merge
+    { id: 'change-pr', route: 'shared', group: 'before', type: 'human', label: 'Change & pull request',
+      purpose: 'A developer changes files on a branch and raises a PR targeting main. The PR is reviewed; its title includes the Jira story.',
+      trigger: 'A person raises the PR.', inputs: 'Changed files on a branch; the Jira story in the PR title.',
+      outputs: 'An open PR targeting main.', next: 'PR checks run automatically.',
+      source: 'Runbook (team process, not a pipeline stage)',
+      confirm: 'PR review rules (who reviews, how many approvals) are not described in the pipeline files.' },
+    { id: 'pr-checks', route: 'shared', group: 'before', type: 'auto', label: 'PR checks', note: 'Does not deploy',
+      purpose: 'Automatically checks the proposed change before merge. It does not deploy and does not build the Cloudsmith package.',
+      trigger: 'A PR targeting main (`pr` trigger; `README.md` excluded). No ordinary CI trigger (`trigger: none`).',
+      inputs: 'The files changed in the PR.',
+      outputs: 'Pass/fail results on the PR. Runbook: a failed required check blocks the PR.',
+      next: 'Review, then merge to main.',
+      source: '`azure-pipeline-CI.yaml` · Validate Changed JSON Files, Check File Types, Check Naming Convention, Check No Environment-Specific Folders, Check No Env Tokens In Filenames, Check Prefix Matches SQL Content, Check Folder Path Matches Schema, SonarQube analysis, plus a security scan (SAST) from the shared golden-bricks template' },
+    { id: 'merge', route: 'shared', group: 'before', type: 'human', label: 'Merge to main',
+      purpose: 'The reviewed PR is merged and the change becomes part of main. A merge is not a deployment.',
+      trigger: 'A person merges the PR.', inputs: 'A reviewed PR.', outputs: 'The change on main.',
+      next: 'Post-merge CI starts if Snowflake, JS7, data or Power BI files changed.',
+      source: 'Runbook (team process, not a pipeline stage)' },
+    // ---- Shared: after merge
+    { id: 'detect', route: 'shared', group: 'after', type: 'auto', label: 'Post-merge CI: detect changes',
+      purpose: 'Reads the Jira story and PR for the merged change and works out which component types changed.',
+      trigger: 'A merge to main touching `snowflake/**`, `js7/**`, `data/**` or `pbi/**` (`pr: none`).',
+      inputs: 'The merged change on main.', outputs: 'Story/PR identifiers and the list of changed component types.',
+      next: 'Package each changed component type.',
+      source: '`actuarial-it-CI.yaml` · stage `ExtractInfo` (Extract PR Info & Detect Changes)' },
+    { id: 'package', route: 'shared', group: 'after', type: 'conditional', cond: 'If that type changed', label: 'Package the change',
+      purpose: 'Packages before and after content for each changed component type: Snowflake, JS7, Scripts, Power BI.',
+      trigger: 'Each packaging stage runs only if that component type changed.',
+      inputs: 'Changed files identified by ExtractInfo.', outputs: 'Before-pr and after-pr content per component.',
+      next: 'Assemble the Cloudsmith bundle.',
+      source: '`actuarial-it-CI.yaml` · stages `Snowflake`, `JS7`, `Scripts`, `PowerBI`' },
+    { id: 'bundle', route: 'shared', group: 'after', type: 'auto', label: 'Artifact storage: Cloudsmith bundle',
+      purpose: 'Assembles one bundle for the story and PR and uploads it to Cloudsmith.',
+      trigger: 'After packaging; runs on `succeededOrFailed()`.',
+      inputs: 'Packaged component content.',
+      outputs: 'Package `actuarial-it`, version `AIST-NNNN-PR-N`, holding before-pr/after-pr content per component and `manifest.json` (story, PR, build, commit, branch, timestamp — per runbook).',
+      next: 'The bundle is later downloaded by the UAT and PROD pipelines. (The CI summary runs alongside this stage.)',
+      source: '`actuarial-it-CI.yaml` · stage `CloudsmithBundle`' },
+    { id: 'ci-summary', route: 'shared', group: 'after', type: 'auto', label: 'CI summary', alongside: true, note: 'Runs alongside bundle',
+      purpose: 'Prints the story, the PR and the expected Cloudsmith package name and layout. It does not confirm that the upload succeeded.',
+      trigger: 'Runs with `always()` once change detection and the packaging stages finish, even if one failed. It does not wait for the Cloudsmith bundle stage.',
+      inputs: 'Results of the earlier CI stages.', outputs: 'A run summary.',
+      next: 'A completed CI run can start the UAT pipeline. PROD is separate and manual.',
+      source: '`actuarial-it-CI.yaml` · stage `Summary`' },
+
+    // ---- UAT lane (7 steps)
+    { id: 'uat-start', route: 'uat', type: 'manual', marker: 'Auto trigger or manual', label: 'UAT pipeline starts',
+      purpose: 'Starts the UAT pipeline for the story and PR from the completed CI run.',
+      trigger: 'Pipeline-resource trigger when the upstream CI pipeline (`actuarial-it-snowflake-CI`, branch `main`) completes; manual runs possible. No CI or PR trigger.',
+      inputs: 'Switches (defaults): `deploySnowflake`, `deployJS7`, `deployDataFiles`, `deployPowerBIReports` = true; `deployJS7CalendarsAndSchedules` = false; `combineAllPRsForStory` = false.',
+      outputs: 'A UAT pipeline run.', next: 'Resolve CI artifacts.',
+      source: '`actuarial-it-uat.yaml` · `trigger: none`, `pr: none`, pipeline resource, parameters' },
+    { id: 'uat-resolve', route: 'uat', type: 'auto', label: 'Resolve CI artifacts',
+      purpose: 'Gets the Jira story and PR from the CI run that triggered UAT.',
+      trigger: 'Start of the UAT run.', inputs: 'The triggering CI run.', outputs: 'Story and PR identifiers.',
+      next: 'Prepare for UAT.', source: '`actuarial-it-uat.yaml` · stage `Resolve` (Resolve CI Artifacts)' },
+    { id: 'uat-prepare', route: 'uat', type: 'auto', label: 'Prepare for UAT',
+      purpose: 'Downloads the bundle(s) from Cloudsmith, transforms DEV values to UAT, sorts Snowflake files and publishes a UAT deployment artifact.',
+      trigger: 'After Resolve.',
+      inputs: 'The triggering PR\'s bundle by default; all PRs for the story if `combineAllPRsForStory` is on (latest PR wins per file).',
+      outputs: 'A UAT deployment artifact.', next: 'Snowflake dry run (if Snowflake content), then UAT approval.',
+      source: '`actuarial-it-uat.yaml` · stage `PrepareUAT`' },
+    { id: 'uat-dryrun', route: 'uat', type: 'conditional', cond: 'If Snowflake content', label: 'Snowflake dry run',
+      purpose: 'Runs a schemachange dry run for the Snowflake changes. It does not test JS7, data files or Power BI.',
+      trigger: 'Only if the prepared package contains Snowflake content.',
+      inputs: 'Sorted Snowflake files from Prepare for UAT.', outputs: 'Dry-run result.', next: 'UAT approval.',
+      source: '`actuarial-it-uat.yaml` · stage `DryRun`' },
+    { id: 'uat-approve', route: 'uat', type: 'approval', label: 'UAT approval',
+      purpose: 'A human approval gate before any UAT deployment stage runs.',
+      trigger: 'After preparation succeeds and, if there was Snowflake content, after the dry run succeeds.',
+      inputs: 'The prepared UAT package (and dry-run result, if any).', outputs: 'Approval allows the deployment stages to run.',
+      next: 'UAT component deployment.',
+      source: '`actuarial-it-uat.yaml` · stage `ApproveDeployment` · environment `SYST` (runbook: SYST approval for UAT)',
+      confirm: 'Approvers and approval policy for SYST are configured outside the YAML.' },
+    { id: 'uat-deploy', route: 'uat', type: 'conditional', cond: 'If content & switched on', parallel: true, label: 'UAT component deployment',
+      purpose: 'Deploys Snowflake, JS7, data files and Power BI, each only if that content exists and its switch is on. Applicable stages can run in parallel.',
+      trigger: 'After approval.', inputs: 'The UAT deployment artifact and the component switches.',
+      outputs: 'A separate outcome for each component.', next: 'Deployment summary.',
+      source: '`actuarial-it-uat.yaml` · stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`' },
+    { id: 'uat-summary', route: 'uat', type: 'auto', label: 'Deployment summary',
+      purpose: 'Publishes a table of each component\'s result (Succeeded, Failed, Skipped or Succeeded with Issues) with the story, PR and run link. Snowflake deployment tracking and partial-deployment warnings are produced earlier, in the Snowflake deployment stage.',
+      trigger: 'Runs on `succeededOrFailed()`.', inputs: 'Component deployment outcomes.',
+      outputs: 'Deployment summary. A successful run is not business acceptance.',
+      next: 'Team UAT testing and sign-off (to confirm with the team). PROD is not started automatically.',
+      source: '`actuarial-it-uat.yaml` · stage `DeploymentSummary`',
+      confirm: 'Human UAT testing, acceptance and hand-off after the run are not defined in the sources.' },
+
+    // ---- PROD lane (7 steps)
+    { id: 'prod-start', route: 'prod', type: 'manual', marker: 'Manual start', label: 'Manual release run',
+      purpose: 'A permitted person starts a production release. Not an automatic continuation of UAT.',
+      trigger: 'Manual only (`trigger: none`, `pr: none`).',
+      inputs: '`releaseNumber` (required); `jiraStories` (comma-separated, at least one); `deploySnowflake` / `deployJS7` / `deployDataFiles` / `deployPowerBIReports` default true; `deployJS7CalendarsAndSchedules` false; `dryRunOnly` false; `filesToExclude` (patterns).',
+      outputs: 'A PROD pipeline run.', next: 'Validate input stories.',
+      source: '`actuarial-it-prod.yaml` · trigger and parameters' },
+    { id: 'prod-validate', route: 'prod', type: 'auto', label: 'Validate input stories',
+      purpose: 'Checks the release request is usable before preparing it.',
+      trigger: 'Start of the PROD run.', inputs: 'Release number and Jira stories.',
+      outputs: 'A clean story list. Release number is required and may use only A–Z a–z 0–9 . _ -; stories must match AIST-NNNN; at least one; duplicates removed.',
+      next: 'Prepare a production release.', source: '`actuarial-it-prod.yaml` · stage `Resolve` (Validate Input Stories)' },
+    { id: 'prod-prepare', route: 'prod', type: 'auto', label: 'Prepare a production release',
+      purpose: 'Downloads all bundles for the stories, consolidates them (latest PR version per file), applies exclusions, transforms DEV values to PROD, applies prod-replacements.json and sorts Snowflake files.',
+      trigger: 'After input validation.', inputs: 'Bundles from Cloudsmith for every listed story; `filesToExclude`.',
+      outputs: 'A consolidated PROD package. Exclusions are applied after consolidation.',
+      next: 'Snowflake dry run (if Snowflake content), then PROD approval.',
+      source: '`actuarial-it-prod.yaml` · stage `PreparePROD`' },
+    { id: 'prod-dryrun', route: 'prod', type: 'conditional', cond: 'If Snowflake content', label: 'Snowflake dry run',
+      purpose: 'Runs a dry run for the Snowflake changes. It does not test JS7, data files or Power BI.',
+      trigger: 'Only if the package contains Snowflake content.', inputs: 'Sorted Snowflake files.',
+      outputs: 'Dry-run result. With `dryRunOnly` = true, the run stops after this point: no approval, deployment or merge/tag.',
+      next: 'PROD approval (unless dry run only).', source: '`actuarial-it-prod.yaml` · stage `DryRun`' },
+    { id: 'prod-approve', route: 'prod', type: 'approval', label: 'PROD approval',
+      purpose: 'A human approval gate before production deployment. Runbook: the Release Manager reviews the dry-run results.',
+      trigger: 'After preparation (and the dry run, if any). Skipped when `dryRunOnly` is true.',
+      inputs: 'The prepared PROD package and dry-run results.', outputs: 'Approval allows the deployment stages to run.',
+      next: 'PROD component deployment.',
+      source: '`actuarial-it-prod.yaml` · stage `ApproveDeployment` · environment `PROD`',
+      confirm: 'Approvers and approval policy for PROD are configured outside the YAML.' },
+    { id: 'prod-deploy', route: 'prod', type: 'conditional', cond: 'If content & switched on', parallel: true, label: 'PROD component deployment',
+      purpose: 'Deploys Snowflake, JS7, data files and Power BI, each controlled by its switch and whether that content exists. Applicable stages can run in parallel.',
+      trigger: 'After approval. Skipped when `dryRunOnly` is true.', inputs: 'The PROD package and component switches.',
+      outputs: 'A separate outcome for each component.', next: 'Release record (merge to prod + tag).',
+      source: '`actuarial-it-prod.yaml` · stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`' },
+    { id: 'prod-merge', route: 'prod', type: 'conditional', cond: 'If ≥1 component succeeded', label: 'Release record: merge to prod + tag',
+      purpose: 'Commits only files from component stages that Succeeded or SucceededWithIssues to the prod branch, and tags the release.',
+      trigger: 'Only if at least one component stage succeeded and `dryRunOnly` is false.',
+      inputs: 'Component deployment outcomes.', outputs: 'Prod branch update and tag `release/{releaseNumber}`.',
+      next: 'If problems appear, follow the team\'s support and escalation process.',
+      source: '`actuarial-it-prod.yaml` · stage `MergeToProd`' },
+
+    // ---- Recovery lane
+    { id: 'rev-start', route: 'recovery', type: 'manual', marker: 'Manual start', label: 'Manual revert run',
+      purpose: 'A separate, manually started pipeline. Not part of the normal release route and not a universal rollback.',
+      trigger: 'Manual only (`trigger: none`, `pr: none`).',
+      inputs: '`jiraStory`, `prNumber` (optional), `revertScope` (default `SELECTED`), `filesToRevert`, `dryRunOnly` (default `true`).',
+      outputs: 'A revert pipeline run.', next: 'Identify files to revert.',
+      source: '`actuarial-it-prod-revert.yaml` · trigger and parameters',
+      confirm: 'Who may run the revert pipeline, and support/escalation contacts.' },
+    { id: 'rev-identify', route: 'recovery', type: 'auto', label: 'Identify files to revert',
+      purpose: 'Uses the before-pr content from the story\'s bundle to identify the files to revert.',
+      trigger: 'Start of the revert run.', inputs: 'Story, optional PR, scope and file list.', outputs: 'The files to revert.',
+      next: 'Prepare the revert package.', source: '`actuarial-it-prod-revert.yaml` · stage `Identify`' },
+    { id: 'rev-prepare', route: 'recovery', type: 'auto', label: 'Prepare revert package',
+      purpose: 'Transforms DEV values to PROD and sorts the files.', trigger: 'After Identify.',
+      inputs: 'Before-pr files.', outputs: 'A prepared revert package.', next: 'Dry run.',
+      source: '`actuarial-it-prod-revert.yaml` · stage `Prepare`' },
+    { id: 'rev-dryrun', route: 'recovery', type: 'auto', label: 'Revert dry run',
+      purpose: 'Validates the revert without deploying it.', trigger: 'After Prepare.',
+      inputs: 'The prepared revert package.', outputs: 'Dry-run result. With `dryRunOnly` (the default), the run ends here.',
+      next: 'Deploy revert, only if the dry run succeeded and dry run only is off.',
+      source: '`actuarial-it-prod-revert.yaml` · stage `DryRun`' },
+    { id: 'rev-deploy', route: 'recovery', type: 'conditional', cond: 'If dry run OK & not dry run only', label: 'Revert deployment to PROD',
+      purpose: 'Deploys the revert to PROD. Only Snowflake R__ repeatable scripts can be reverted; V__ versioned migrations cannot.',
+      trigger: 'Only if the dry run succeeded and `dryRunOnly` is false.',
+      inputs: 'The prepared revert package.', outputs: 'Reverted R__ scripts in PROD, and the prod branch updated to match.',
+      next: 'Follow the team\'s support and escalation process.',
+      source: '`actuarial-it-prod-revert.yaml` · stage `DeployRevert` · environment `PROD`',
+      confirm: '`DeployRevert` targets the same Azure DevOps environment (`PROD`) as the PROD approval. Whether approval checks on that environment apply, and who approves, is configured outside the YAML. Confirm with the team.' }
+  ];
+  var STAGE_BY_ID = {};
+  STAGES.forEach(function (s) { STAGE_BY_ID[s.id] = s; });
+
+  var OTHER_PIPELINES = ['actuarial-it-cloudsmith-package-test.yaml', 'azure-pipeline-CD.yaml', 'pbi-connection-test.yaml', 'powerbi-dev-deploy-pipeline.yaml'];
+
+  /* ===== PROGRESS (localStorage, fails safe) ============================= */
+  var Progress = (function () {
+    var KEY = 'deploymentAcademy.progress.v1';
+    var available = false;
+    var state = blank();
+    function blank() { return { dest: {}, current: null }; }
+    try {
+      var probe = '__da_probe__';
+      window.localStorage.setItem(probe, '1');
+      window.localStorage.removeItem(probe);
+      available = true;
+    } catch (e) { available = false; }
+    function load() {
+      if (!available) return;
+      try {
+        var raw = window.localStorage.getItem(KEY);
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          state.dest = {};
+          Object.keys(parsed.dest || {}).forEach(function (id) {
+            if (DEST_BY_ID[id]) {
+              state.dest[id] = { visited: !!parsed.dest[id].visited, completed: !!parsed.dest[id].completed };
+            }
+          });
+          state.current = DEST_BY_ID[parsed.current] ? parsed.current : null;
+        }
+      } catch (e) { state = blank(); }
+    }
+    function save() {
+      if (!available) return;
+      try { window.localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore quota/private-mode errors */ }
+    }
+    function entry(id) { return state.dest[id] || (state.dest[id] = { visited: false, completed: false }); }
+    load();
+    return {
+      isAvailable: function () { return available; },
+      status: function (id) {
+        var e = state.dest[id];
+        if (e && e.completed) return 'completed';
+        if (e && e.visited) return 'visited';
+        return 'not-started';
+      },
+      current: function () { return state.current; },
+      visit: function (id) { entry(id).visited = true; state.current = id; save(); },
+      setCompleted: function (id, done) { var e = entry(id); e.completed = !!done; e.visited = true; save(); },
+      counts: function () {
+        var c = { completed: 0, visited: 0 };
+        DESTINATIONS.forEach(function (d) {
+          var s = this.status(d.id);
+          if (s === 'completed') c.completed++; else if (s === 'visited') c.visited++;
+        }, this);
+        return c;
+      },
+      reset: function () {
+        state = blank();
+        if (!available) return;
+        try { window.localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+      }
+    };
+  })();
+
+  function nextRecommended(id) {
+    var i = RECOMMENDED.indexOf(id);
+    return i >= 0 && i < RECOMMENDED.length - 1 ? DEST_BY_ID[RECOMMENDED[i + 1]] : null;
+  }
+  function firstIncomplete() {
+    for (var i = 0; i < RECOMMENDED.length; i++) {
+      if (Progress.status(RECOMMENDED[i]) !== 'completed') return DEST_BY_ID[RECOMMENDED[i]];
+    }
+    return null;
+  }
+  function routeLabel(d) { return d.order ? 'Route ' + d.order + ' of 7' : 'Advanced'; }
+  function accentVar(d) { return 'var(--' + d.accent + ')'; }
+
+  function statusChip(id, opts) {
+    var s = Progress.status(id);
+    var html = '<span class="chip is-' + s + '">' + icon(STATUS[s].icon) + STATUS[s].label + '</span>';
+    if (opts && opts.withHere && Progress.current() === id) {
+      html += ' <span class="chip is-here">' + icon('pin') + 'You are here</span>';
+    }
+    return html;
+  }
+
+  /* ===== NAV ============================================================= */
+  var NAV_ITEMS = [
+    { key: 'map', href: '#/map', label: 'Mission Map', icon: 'map' },
+    { key: 'architecture', href: '#/architecture', label: 'Architecture', icon: 'arch' },
+    { key: 'current', href: '#/current', label: 'Current Mission', icon: 'target' },
+    { key: 'progress', href: '#/progress', label: 'Progress', icon: 'progress' }
+  ];
+  function renderNav() {
+    $('#nav-list').innerHTML = NAV_ITEMS.map(function (n) {
+      return '<li><a href="' + n.href + '" data-nav="' + n.key + '">' + icon(n.icon) + '<span>' + esc(n.label) + '</span></a></li>';
+    }).join('');
+  }
+  function setActiveNav(key, isSubPage) {
+    $all('#nav-list a').forEach(function (a) {
+      a.removeAttribute('aria-current');
+      if (a.getAttribute('data-nav') === key) a.setAttribute('aria-current', isSubPage ? 'true' : 'page');
+    });
+  }
+  function updateHeaderMeter() {
+    var c = Progress.counts();
+    $('#header-meter-text').textContent = c.completed + ' of 8 complete' + (c.visited ? ' · ' + c.visited + ' visited' : '');
+    $('#header-meter-bar').style.width = (c.completed / 8 * 100) + '%';
+    $('#header-meter-visited').style.width = (c.visited / 8 * 100) + '%';
+    $('#header-meter').setAttribute('aria-label', 'Progress: ' + c.completed + ' of 8 destinations complete' + (c.visited ? ', ' + c.visited + ' visited' : '') + '. View progress');
+  }
+
+  /* ===== MAP ============================================================= */
+  var mapState = { selected: null, drawn: false };
+
+  function mapNodeLabel(d) {
+    var prefix = d.order ? d.order + '. ' : 'Advanced. ';
+    var label = prefix + d.name + ' — ' + STATUS[Progress.status(d.id)].label;
+    if (Progress.current() === d.id) label += ', you are here';
+    return label;
+  }
+
+  function mapNodeSVG(d) {
+    var m = d.map, r = m.r, s = Progress.status(d.id);
+    var cls = 'map-node is-' + s + (Progress.current() === d.id ? ' is-current' : '') + (mapState.selected === d.id ? ' is-selected' : '') + (d.order ? '' : ' node-adv');
+    var out = '<g class="' + cls + '" role="button" tabindex="0" data-dest="' + d.id + '" aria-pressed="' + (mapState.selected === d.id) + '" aria-label="' + esc(mapNodeLabel(d)) + '" style="--node-accent:' + accentVar(d) + '" transform="translate(' + m.cx + ' ' + m.cy + ')">';
+    if (!d.order) out += '<circle class="adv-boundary" r="' + (r + 18) + '"/>';
+    out += '<circle class="node-hit" r="' + (r + 12) + '"/>';
+    out += '<circle class="node-focus-glow" r="' + (r + 16) + '"/><circle class="node-focus" r="' + (r + 12) + '"/>';
+    out += '<circle class="node-halo" r="' + (r + 6) + '"/>';
+    out += '<circle class="node-orbit" r="' + (r + 4) + '"/>';
+    out += '<circle class="node-selected" r="' + (r + 6) + '"/>';
+    out += '<circle class="node-disc" r="' + r + '"' + (d.ring ? ' style="stroke:var(--' + d.ring + ')"' : '') + '/>';
+    out += '<circle class="node-tint" r="' + (r - 2) + '"/>';
+    out += '<svg class="node-glyph" x="-15" y="-15" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + GLYPH_PATHS[d.glyph] + '</svg>';
+    // Number badge (top-left) or ADV pill
+    var bx = -r * 0.78, by = -r * 0.78;
+    if (d.order) {
+      out += '<g class="num-badge" aria-hidden="true"><circle cx="' + bx + '" cy="' + by + '" r="13"/><text x="' + bx + '" y="' + (by + 5) + '">' + d.order + '</text></g>';
+    } else {
+      out += '<g class="num-badge" aria-hidden="true"><rect x="' + (bx - 20) + '" y="' + (by - 11) + '" width="40" height="22" rx="6" fill="#24334A" stroke="#FBBF24"/><text x="' + bx + '" y="' + (by + 5) + '" style="font-size:12px;fill:#FBBF24">ADV</text></g>';
+    }
+    // Large centred number, shown instead of the glyph on narrow screens (<600px)
+    out += '<g class="num-center" aria-hidden="true"><circle r="34"/><text y="14">' + (d.order || 'ADV') + '</text></g>';
+    // Status badge (bottom-right): icon, not colour only
+    var sx = r * 0.74, sy = r * 0.74;
+    out += '<g class="status-badge" aria-hidden="true"><circle cx="' + sx + '" cy="' + sy + '" r="12"/><svg x="' + (sx - 9) + '" y="' + (sy - 9) + '" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + GLYPH_PATHS[STATUS[s].icon] + '</svg></g>';
+    // "You are here" pin (top-right)
+    var px = -r * 0.74, py = r * 0.74;
+    out += '<g class="node-pin" aria-hidden="true"><circle cx="' + px + '" cy="' + py + '" r="16" fill="#0B1220" stroke="#F8FAFC" stroke-width="1.5"/><svg x="' + (px - 15) + '" y="' + (py - 16) + '" width="30" height="30" viewBox="0 0 24 24" fill="#38BDF8" stroke="#0B1220" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + GLYPH_PATHS.pin + '</svg></g>';
+    // Label + status text
+    var lines = m.lines, chipText = STATUS[s].label + (Progress.current() === d.id ? ' · You are here' : '');
+    if (m.pos === 'left') {
+      var lx = -r - 16, ly = -((lines.length + 1) * 21) / 2 + 15;
+      lines.forEach(function (line, i) {
+        out += '<text class="node-label" aria-hidden="true" style="text-anchor:end" x="' + lx + '" y="' + (ly + i * 21) + '">' + esc(line) + '</text>';
+      });
+      out += '<text class="node-chip" aria-hidden="true" style="text-anchor:end" x="' + lx + '" y="' + (ly + lines.length * 21) + '">' + esc(chipText) + '</text>';
+    } else if (m.pos === 'above') {
+      var chipY = -r - 16, labelBase = chipY - 22;
+      lines.slice().reverse().forEach(function (line, i) {
+        out += '<text class="node-label" aria-hidden="true" y="' + (labelBase - i * 21) + '">' + esc(line) + '</text>';
+      });
+      out += '<text class="node-chip" aria-hidden="true" y="' + chipY + '">' + esc(chipText) + '</text>';
+    } else {
+      var y0 = r + (d.order ? 28 : 42);
+      lines.forEach(function (line, i) {
+        out += '<text class="node-label" aria-hidden="true" y="' + (y0 + i * 21) + '">' + esc(line) + '</text>';
+      });
+      out += '<text class="node-chip" aria-hidden="true" y="' + (y0 + lines.length * 21) + '">' + esc(chipText) + '</text>';
+    }
+    out += '</g>';
+    return out;
+  }
+
+  function mapPill(cls, cx, cy, w, lines) {
+    var h = lines.length * 19 + 12;
+    var out = '<g class="map-pill ' + cls + '" aria-hidden="true"><rect class="map-pill-bg" x="' + (cx - w / 2) + '" y="' + (cy - h / 2) + '" width="' + w + '" height="' + h + '" rx="10"/>';
+    lines.forEach(function (ln, i) {
+      out += '<text class="map-pill-text" text-anchor="middle" x="' + cx + '" y="' + (cy - h / 2 + 22 + i * 19) + '">' + ln + '</text>';
+    });
+    return out + '</g>';
+  }
+
+  function missionMapSVG() {
+    var draw = (!mapState.drawn && !(reducedMotionQuery && reducedMotionQuery.matches)) ? ' route-draw' : '';
+    var nodes = RECOMMENDED.map(function (id) { return mapNodeSVG(DEST_BY_ID[id]); }).join('');
+    var cb = DEST_BY_ID['command-base'].map;
+    var beaconCalm = Progress.status('command-base') !== 'not-started' ? ' is-calm' : '';
+    return '' +
+    '<svg class="mission-map" viewBox="0 0 1200 740" preserveAspectRatio="xMidYMid meet" role="group" aria-labelledby="screen-title map-desc" focusable="false">' +
+      '<desc id="map-desc">Top-down map. A shared route runs from Command Base through Change Outpost and Validation Checkpoint to the CI and Artifact Factory, then splits into two separate routes: UAT Zone and PROD Zone. Mission Debrief is a learning recap. Recovery and Incident Control is an advanced destination, not part of the normal route.</desc>' +
+      '<defs>' +
+        '<pattern id="grid-minor" width="40" height="40" patternUnits="userSpaceOnUse"><path class="terrain-minor" d="M40 0H0V40" fill="none"/></pattern>' +
+        '<pattern id="grid-major" width="120" height="120" patternUnits="userSpaceOnUse"><path class="terrain-major" d="M120 0H0V120" fill="none"/></pattern>' +
+        '<radialGradient id="vignette" cx="50%" cy="50%" r="65%"><stop offset="60%" stop-color="#0B1220" stop-opacity="0"/><stop offset="100%" stop-color="#0B1220" stop-opacity=".9"/></radialGradient>' +
+        '<marker id="arw-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#38BDF8" stroke-width="2"/></marker>' +
+        '<marker id="arw-uat" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#2DD4BF" stroke-width="2"/></marker>' +
+        '<marker id="arw-prod" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#A78BFA" stroke-width="2"/></marker>' +
+      '</defs>' +
+      // Terrain + contours (decorative)
+      '<g aria-hidden="true">' +
+        '<rect width="1200" height="740" fill="#0B1220"/>' +
+        '<rect width="1200" height="740" fill="url(#grid-minor)"/>' +
+        '<rect width="1200" height="740" fill="url(#grid-major)"/>' +
+        '<path class="contour" d="M40 300 C80 240 190 230 260 270 C330 310 380 300 420 260 C470 220 560 250 560 320 C560 400 470 440 380 430 C290 420 220 450 150 440 C70 430 10 370 40 300Z"/>' +
+        '<path class="contour" d="M600 270 C650 230 740 240 760 300 C780 370 740 430 670 430 C600 430 560 330 600 270Z"/>' +
+        '<path class="contour" d="M880 90 C950 60 1060 80 1070 150 C1080 220 1020 270 950 260 C880 250 840 130 880 90Z"/>' +
+        '<path class="contour" d="M880 610 C950 640 1060 620 1070 550 C1080 480 1020 430 950 440 C880 450 840 570 880 610Z"/>' +
+        '<path class="contour" d="M450 560 C490 500 640 505 670 560 C700 620 620 680 540 675 C470 670 420 610 450 560Z"/>' +
+        '<path class="contour" d="M1090 300 C1130 280 1190 300 1190 350 C1190 400 1130 420 1095 400 C1065 380 1060 320 1090 300Z"/>' +
+        '<rect width="1200" height="740" fill="url(#vignette)"/>' +
+      '</g>' +
+      // Route lines (decorative; destinations carry the meaning)
+      '<g aria-hidden="true">' +
+        '<path class="route-glow route-shared" d="M156 350H249M341 350H434M526 350H620"/>' +
+        '<path class="route-line route-shared' + draw + '" pathLength="1" d="M156 350H245" marker-end="url(#arw-accent)"/>' +
+        '<path class="route-line route-shared' + draw + '" pathLength="1" d="M341 350H430" marker-end="url(#arw-accent)"/>' +
+        '<path class="route-line route-shared' + draw + '" pathLength="1" d="M526 350H616" marker-end="url(#arw-accent)"/>' +
+        '<path class="route-glow route-uat" d="M720 350 C820 350 840 180 922 180"/>' +
+        '<path class="route-glow route-prod" d="M720 350 C820 350 840 520 922 520"/>' +
+        '<path class="route-line route-uat' + draw + '" pathLength="1" d="M720 350 C820 350 840 180 918 180" marker-end="url(#arw-uat)"/>' +
+        '<path class="route-line route-prod' + draw + '" pathLength="1" d="M720 350 C820 350 840 520 918 520" marker-end="url(#arw-prod)"/>' +
+        '<path class="route-recap" d="M1038 180 C1100 180 1140 240 1140 304"/>' +
+        '<path class="route-recap" d="M1038 520 C1100 520 1140 460 1140 396"/>' +
+        mapPill('pill-uat', 866, 270, 256, ['<tspan class="k">UAT</tspan> · starts after post-merge CI', '(or manual run)']) +
+        mapPill('pill-prod', 866, 430, 256, ['<tspan class="k">PROD</tspan> · separate manual', 'release run']) +
+        '<g class="map-pill"><rect class="map-pill-bg" x="996" y="276" width="130" height="26" rx="8" style="stroke:#94A3B8;stroke-opacity:.4"/></g>' +
+        '<text class="recap-label" x="1061" y="294" text-anchor="middle">Learning recap</text>' +
+        mapPill('pill-adv', 560, 716, 320, ['⚠ Advanced · not part of normal route']) +
+      '</g>' +
+      // START HERE beacon
+      '<g class="beacon' + beaconCalm + '" aria-hidden="true" transform="translate(' + cb.cx + ' ' + cb.cy + ')">' +
+        '<circle class="beacon-static" r="' + (cb.r + 20) + '"/>' +
+        '<circle class="beacon-ring" r="' + (cb.r + 14) + '"/>' +
+        '<g class="beacon-flag"><rect x="-56" y="' + (-cb.r - 50) + '" width="112" height="26" rx="13"/><text y="' + (-cb.r - 32) + '">START HERE</text></g>' +
+      '</g>' +
+      // Destination nodes (interactive), in recommended tab order
+      '<g>' + nodes + '</g>' +
+    '</svg>';
+  }
+
+  function previewHTML(d, inline) {
+    var hId = inline ? 'rowprev-title-' + d.id : 'preview-title';
+    var out = '<div class="preview">';
+    out += '<p class="micro eyebrow">' + esc(routeLabel(d)) + (inline ? '' : ' <span class="chip is-previewing" style="margin-left:8px">Previewing</span>') + '</p>';
+    out += '<h2 id="' + hId + '"' + (inline ? ' style="font-size:1.125rem"' : '') + '>' + esc(d.name) + (d.subtitle ? ' <span class="muted" style="font-weight:500">/ ' + esc(d.subtitle) + '</span>' : '') + '</h2>';
+    out += '<p>' + esc(d.purpose) + '</p>';
+    out += '<div>' + statusChip(d.id, { withHere: true }) + '</div>';
+    if (d.startCondition) out += '<p class="start-line" style="color:' + accentVar(d) + '">' + icon(d.id === 'prod' ? 'play' : 'gear') + ' ' + esc(d.startCondition) + '</p>';
+    if (d.id === 'recovery') out += '<p class="start-line" style="color:var(--approval)">' + icon('caution') + ' Advanced · not part of normal route</p>';
+    if (d.id === 'debrief') out += '<p class="start-line muted">Learning recap, not a deployment result</p>';
+    out += '<div class="preview-actions"><a class="btn btn-primary" href="#/dest/' + d.id + '">Open briefing ' + icon('arrowRight') + '</a>';
+    if (d.archRoute) out += '<a class="text-link" href="#/architecture?route=' + d.archRoute + '">View in Architecture</a>';
+    out += '</div></div>';
+    return out;
+  }
+  function previewEmptyHTML() {
+    return '<div class="preview-empty"><h2 id="preview-title" style="font-size:1.125rem">Destination preview</h2><p>Select a destination on the map to preview it.</p>' +
+      '<button type="button" class="btn" data-action="select" data-dest="command-base">Start with Command Base</button></div>';
+  }
+
+  function routeRowHTML(d) {
+    var sub = d.startCondition || (d.id === 'debrief' ? 'Learning recap' : d.id === 'recovery' ? 'Advanced · not part of normal route' : d.purpose);
+    var label = (d.order ? d.order + '. ' : 'Advanced. ') + d.name + ' — ' + STATUS[Progress.status(d.id)].label + (Progress.current() === d.id ? ', you are here' : '');
+    return '<li><button type="button" class="route-row" data-action="select" data-dest="' + d.id + '" aria-expanded="' + (mapState.selected === d.id) + '" aria-controls="rowprev-' + d.id + '" aria-label="' + esc(label) + '" style="--row-accent:' + accentVar(d) + '">' +
+      (d.order ? '<span class="num" aria-hidden="true">' + d.order + '</span>' : '<span class="num adv" aria-hidden="true">ADV</span>') +
+      icon(d.glyph, 'glyph') +
+      '<span class="name"><strong>' + esc(d.name) + '</strong><span class="sub">' + esc(sub) + '</span>' + (d.id === 'command-base' ? '<span class="chip is-start">' + icon('flag') + 'Start here</span>' : '') + statusChip(d.id, { withHere: true }) + '</span>' +
+      icon('chevron', 'icon chev') +
+      '</button><div class="row-preview" id="rowprev-' + d.id + '" role="region" aria-label="' + esc(d.name) + ' preview"' + (mapState.selected === d.id ? '' : ' hidden') + '>' + (mapState.selected === d.id ? previewHTML(d, true) : '') + '</div></li>';
+  }
+
+  function renderMap() {
+    var c = Progress.counts();
+    var shared = ['command-base', 'change-outpost', 'validation', 'ci-artifact'].map(function (id) { return routeRowHTML(DEST_BY_ID[id]); }).join('');
+    var html = '' +
+      '<section class="screen" aria-labelledby="screen-title">' +
+      '<div class="screen-head"><h1 id="screen-title" tabindex="-1">Mission Map</h1>' +
+      '<p>Explore any destination. The numbered route is recommended for first-time learners.</p></div>' +
+      '<div class="map-layout">' +
+        '<div>' +
+          '<div class="map-card">' + missionMapSVG() + '</div>' +
+          '<div class="route-list" aria-labelledby="route-list-title">' +
+            '<h2 id="route-list-title">Destinations</h2>' +
+            '<ol>' + shared + '</ol>' +
+            '<p class="subhead">After CI &amp; Artifact Factory, two separate routes:</p>' +
+            '<ol>' + routeRowHTML(DEST_BY_ID.uat) + routeRowHTML(DEST_BY_ID.prod) + '</ol>' +
+            '<p class="subhead">Learning recap</p>' +
+            '<ol>' + routeRowHTML(DEST_BY_ID.debrief) + '</ol>' +
+            '<p class="subhead">Advanced · not part of normal route</p>' +
+            '<ol>' + routeRowHTML(DEST_BY_ID.recovery) + '</ol>' +
+          '</div>' +
+        '</div>' +
+        '<div class="map-side">' +
+          '<aside class="card map-preview-card" aria-labelledby="preview-title"><div id="map-preview" aria-live="polite">' +
+            (mapState.selected ? previewHTML(DEST_BY_ID[mapState.selected]) : previewEmptyHTML()) +
+          '</div></aside>' +
+          '<section class="card" aria-labelledby="mini-progress-title"><h2 id="mini-progress-title" style="font-size:1rem;margin-bottom:8px">Your progress</h2>' +
+            '<p class="small">' + c.completed + ' of 8 complete · ' + c.visited + ' visited</p>' +
+            '<div class="progress-bar" aria-hidden="true" style="margin:8px 0"><span style="width:' + (c.completed / 8 * 100) + '%"></span><span class="visited-seg" style="width:' + (c.visited / 8 * 100) + '%"></span></div>' +
+            '<a class="text-link" href="#/progress">View progress</a></section>' +
+          legendHTML() +
+        '</div>' +
+      '</div></section>';
+    return { title: 'Mission Map', nav: 'map', html: html, after: function () { mapState.drawn = true; fitMapViewBox(); } };
+  }
+
+  function legendHTML() {
+    function line(stroke, dash, w) {
+      return '<svg class="swatch" viewBox="0 0 40 14" aria-hidden="true"><path d="M2 7H38" stroke="' + stroke + '" stroke-width="' + (w || 4) + '" stroke-linecap="round"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + '/></svg>';
+    }
+    return '<section class="card legend" aria-labelledby="legend-title"><h2 id="legend-title">Legend</h2><ul>' +
+      '<li>' + line('#38BDF8') + 'Shared route (every change)</li>' +
+      '<li>' + line('#2DD4BF') + 'UAT route</li>' +
+      '<li>' + line('#A78BFA') + 'PROD route (separate manual start)</li>' +
+      '<li>' + line('#94A3B8', '2 6', 2) + 'Learning recap link (not a pipeline)</li>' +
+      '<li>' + line('#FBBF24', '8 6', 2) + 'Advanced · not part of normal route</li>' +
+      '<li><span class="badge-demo" aria-hidden="true">1</span>Numbers 1–7: recommended order</li>' +
+      '</ul><ul class="states" aria-label="Status markers">' +
+      '<li>' + icon('stNot') + 'Not started</li>' +
+      '<li>' + icon('stVisited') + 'Visited</li>' +
+      '<li>' + icon('stDone') + 'Completed</li>' +
+      '<li>' + icon('pin') + 'You are here (last opened)</li>' +
+      '</ul></section>';
+  }
+
+  /** Select (preview) a destination without navigating. */
+  function selectDestination(id, opts) {
+    mapState.selected = id;
+    $all('.map-node').forEach(function (n) {
+      var on = n.getAttribute('data-dest') === id;
+      n.classList.toggle('is-selected', on);
+      n.setAttribute('aria-pressed', String(on));
+    });
+    var pv = $('#map-preview');
+    if (pv) pv.innerHTML = id ? previewHTML(DEST_BY_ID[id]) : previewEmptyHTML();
+    $all('.route-row').forEach(function (row) {
+      var rid = row.getAttribute('data-dest');
+      var on = rid === id;
+      row.setAttribute('aria-expanded', String(on));
+      var panel = $('#rowprev-' + rid);
+      if (panel) {
+        panel.hidden = !on;
+        panel.innerHTML = on ? previewHTML(DEST_BY_ID[rid], true) : '';
+      }
+    });
+    if (id && !(opts && opts.silent)) announce(DEST_BY_ID[id].name + ' selected. Preview shown.');
+  }
+
+  /* ===== BRIEFINGS ======================================================= */
+  var CARD_DEFS = [
+    { key: 'happening', q: 'What is happening?' },
+    { key: 'why', q: 'Why is it happening?' },
+    { key: 'me', q: 'What does it mean for me?' },
+    { key: 'next', q: 'What happens next?' }
+  ];
+
+  function confirmCalloutHTML(items, headingTag) {
+    if (!items || !items.length) return '';
+    var h = headingTag || 'h2';
+    return '<div class="callout-confirm brief-confirm" role="note">' + icon('question') +
+      '<div><' + h + '>To confirm with the team</' + h + '><p class="small" style="margin-bottom:6px">Not defined in the pipeline files or runbook. Confirm with your team before relying on it.</p>' + block(items) + '</div></div>';
+  }
+
+  function renderBriefing(id, opts) {
+    var d = DEST_BY_ID[id];
+    if (!d) return renderNotFound();
+    Progress.visit(id);
+    var theme = { uat: 'theme-uat', prod: 'theme-prod', approval: 'theme-approval' }[d.accent] || '';
+    var next = nextRecommended(id);
+    var done = Progress.status(id) === 'completed';
+    var out = '<article class="screen briefing ' + theme + '" aria-labelledby="screen-title">';
+    out += '<div class="crumbs"><nav aria-label="Breadcrumb"><ol><li><a href="#/map">Mission Map</a></li><li><span aria-current="page">' + esc(d.name) + '</span></li></ol></nav>' +
+      '<a class="back-link" href="#/map">' + icon('back') + 'Back to Mission Map</a></div>';
+    if (opts && opts.note) out += '<p class="mission-note">' + icon('target') + esc(opts.note) + '</p>';
+    if (d.id === 'recovery') {
+      out += '<div class="caution-banner" role="note">' + icon('caution') + '<p><strong>Advanced learning only.</strong> This app never runs recovery. The revert capability is limited (Snowflake R__ scripts only) — follow your team\'s support and escalation process.</p></div>';
+    }
+    out += '<header class="brief-head">' +
+      '<div class="meta"><span class="micro eyebrow">' + esc(routeLabel(d)) + '</span><span id="brief-status">' + statusChip(id) + '</span></div>' +
+      '<div class="title-row">' + icon(d.glyph, 'glyph') + '<h1 id="screen-title" tabindex="-1">' + esc(d.name) + (d.subtitle ? ' <span class="muted" style="font-weight:500">/ ' + esc(d.subtitle) + '</span>' : '') + '</h1>';
+    if (d.startCondition) out += '<span class="tag tag-' + d.accent + '">' + icon(d.id === 'prod' ? 'play' : 'gear') + esc(d.startCondition) + '</span>';
+    if (d.id === 'prod') out += '<span class="tag tag-prod">Not an automatic continuation of UAT</span>';
+    if (d.id === 'recovery') out += '<span class="tag tag-approval">' + icon('caution') + 'Advanced · not part of normal route</span>';
+    if (d.id === 'debrief') out += '<span class="tag tag-accent">Learning recap · not a deployment result</span>';
+    out += '</div><p class="purpose">' + esc(d.purpose) + '</p></header>';
+
+    out += '<div class="brief-grid">' + CARD_DEFS.map(function (c, i) {
+      return '<section class="brief-card" aria-labelledby="card-' + c.key + '"><h2 id="card-' + c.key + '"><span class="q" aria-hidden="true">' + (i + 1) + '</span>' + esc(c.q) + '</h2>' + block(d.cards[c.key]) + '</section>';
+    }).join('') + '</div>';
+
+    if (d.id === 'debrief') out += debriefRecapHTML(d);
+
+    if (d.technical && d.technical.length) {
+      out += '<details class="tech"><summary>' + icon('chevron', 'icon chev') + 'A little more technical</summary><div class="tech-body">' + block(d.technical) +
+        '<p class="source-line">Source: ' + esc(d.source) + '</p></div></details>';
+    }
+    out += confirmCalloutHTML(d.confirm);
+
+    out += '<div class="brief-actions">' +
+      '<button type="button" class="btn" id="complete-toggle" data-action="toggle-complete" data-dest="' + id + '" aria-pressed="' + done + '">' + icon(done ? 'stDone' : 'stNot') + '<span>' + (done ? 'Completed — undo' : 'Mark as complete') + '</span></button>';
+    if (next) out += '<a class="btn btn-primary" href="#/dest/' + next.id + '">Next recommended: ' + esc(next.name) + (next.order ? '' : ' (advanced)') + ' ' + icon('arrowRight') + '</a>';
+    out += '<a class="text-link" href="#/map">' + icon('back') + 'Back to Mission Map</a></div>';
+    out += '</article>';
+    return { title: d.name, nav: 'current', subPage: !(opts && opts.nav), html: out };
+  }
+
+  function debriefRecapHTML(d) {
+    var c = Progress.counts();
+    return '<section class="recap" aria-labelledby="recap-title">' +
+      '<div class="card"><h2 id="recap-title" style="font-size:1.25rem;margin-bottom:12px">Key takeaways</h2>' + block(d.takeaways) + '</div>' +
+      '<div class="card"><h2 style="font-size:1.25rem;margin-bottom:8px">Your progress</h2><p class="small" style="margin-bottom:12px">' + c.completed + ' of 8 complete · ' + c.visited + ' visited. Progress is managed on the <a href="#/progress">Progress</a> screen.</p>' + destListHTML(true) + '</div>' +
+      '<p class="later-note">' + icon('stNot') + ' Knowledge check will be added in a later checkpoint.</p>' +
+      '</section>';
+  }
+
+  /* ===== ARCHITECTURE ==================================================== */
+  var archState = { filter: 'all', selected: null };
+  var FILTERS = [
+    { key: 'all', label: 'All', col: 'var(--text)' },
+    { key: 'shared', label: 'Shared', col: 'var(--accent)' },
+    { key: 'uat', label: 'UAT', col: 'var(--uat)' },
+    { key: 'prod', label: 'PROD', col: 'var(--prod)' },
+    { key: 'recovery', label: 'Recovery', col: 'var(--approval)' }
+  ];
+
+  function stageButtonHTML(s) {
+    var t = STAGE_TYPES[s.type];
+    var marker = s.marker || t.label;
+    var typeLine = '<span class="st-type">' + icon(t.icon) + esc(marker) +
+      (s.cond ? ' <span class="st-cond">If… ' + esc(s.cond.replace(/^If\s*/i, '')) + '</span>' : '') +
+      (s.parallel ? ' <span class="st-par">‖ parallel</span>' : '') +
+      (s.note ? ' <span class="st-cond" style="border-style:solid">' + esc(s.note) + '</span>' : '') + '</span>';
+    var name = s.label + ', ' + LANES[s.route].label + ', ' + marker + (s.cond ? ', ' + s.cond : '') + (s.parallel ? ', parallel' : '');
+    var cls = 'stage stage-' + s.type;
+    var inner = '<span class="st-title">' + esc(s.label) + '</span>' + typeLine;
+    if (s.type === 'approval') inner = '<span class="gate"><span class="gate-inner">' + inner + '</span></span>';
+    return '<button type="button" class="' + cls + '" data-action="stage" data-stage="' + s.id + '" data-route="' + s.route + '" aria-pressed="' + (archState.selected === s.id) + '" aria-label="' + esc(name) + '" aria-controls="stage-detail">' + inner + '</button>';
+  }
+
+  function flowRowHTML(list) {
+    return '<ol class="flow-row">' + list.map(function (s) { return '<li data-stage-wrap="' + s.id + '"' + (s.alongside ? ' class="alongside"' : '') + '>' + stageButtonHTML(s) + '</li>'; }).join('') + '</ol>';
+  }
+
+  function laneColumnHTML(route) {
+    var list = STAGES.filter(function (s) { return s.route === route; });
+    var items = list.map(function (s, i) {
+      var arrow = i === 0 ? '' : '<li class="arrow" aria-hidden="true"><svg viewBox="0 0 14 24"><path d="M7 1v20M2 16l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></li>';
+      return arrow + '<li data-stage-wrap="' + s.id + '">' + stageButtonHTML(s) + '</li>';
+    }).join('');
+    var lane = LANES[route];
+    var extra = route === 'prod' ? '<p class="lane-note muted">With <code>dryRunOnly</code> = true: prepare + Snowflake dry run only; no approval, deployment or merge/tag.</p>' : '';
+    return '<section class="lane lane-' + route + '" aria-labelledby="lane-' + route + '-title">' +
+      '<div class="lane-head" style="display:block"><h2 id="lane-' + route + '-title">' + esc(lane.label) + '</h2><p class="lane-sub">' + esc(lane.sub) + '</p>' + extra + '</div>' +
+      '<ol class="lane-col-list">' + items + '</ol></section>';
+  }
+
+  function forkHTML() {
+    return '<div class="fork" aria-hidden="true">' +
+      '<svg class="fork-svg" viewBox="0 0 100 64" preserveAspectRatio="none">' +
+        '<path d="M50 6 V22 H25 V64" fill="none" stroke="#2DD4BF" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
+        '<path d="M50 22 H75 V64" fill="none" stroke="#A78BFA" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>' +
+      '</svg>' +
+      '<span class="fork-origin">Bundles in Cloudsmith</span>' +
+      '<div class="fork-labels"><span class="fork-note uat">Auto trigger after CI (or manual run)</span><span class="fork-note prod">Bundles read later by a separate manual release run</span></div>' +
+    '</div>';
+  }
+
+  function detailHTML() {
+    var s = archState.selected ? STAGE_BY_ID[archState.selected] : null;
+    if (!s) return '<div class="card"><h2 id="detail-title" tabindex="-1" style="font-size:1.125rem">Stage details</h2><p>Select a stage to see what it does.</p></div>';
+    var t = STAGE_TYPES[s.type];
+    var laneTagCls = { shared: 'tag-accent', uat: 'tag-uat', prod: 'tag-prod', recovery: 'tag-approval' }[s.route];
+    var out = '<div class="card">';
+    out += '<div class="eyebrow-row"><span class="tag ' + laneTagCls + '">' + esc(LANES[s.route].label) + '</span><span class="tag ' + (s.type === 'approval' ? 'tag-approval' : 'tag-accent') + '">' + icon(t.icon) + esc(s.marker || t.label) + '</span></div>';
+    out += '<h2 id="detail-title" tabindex="-1" style="font-size:1.25rem">' + esc(s.label) + '</h2>';
+    out += '<dl>' +
+      '<div><dt>Purpose</dt><dd>' + fmt(s.purpose) + '</dd></div>' +
+      '<div><dt>Trigger</dt><dd>' + fmt(s.trigger) + '</dd></div>' +
+      '<div><dt>Inputs</dt><dd>' + fmt(s.inputs) + '</dd></div>' +
+      '<div><dt>Outputs</dt><dd>' + fmt(s.outputs) + '</dd></div>' +
+      '<div><dt>Next step</dt><dd>' + fmt(s.next) + '</dd></div>' +
+      '</dl>';
+    out += '<p class="src source-line"><span class="muted">Source:</span> ' + fmt(s.source) + '</p>';
+    if (s.confirm) out += confirmCalloutHTML([s.confirm], 'h3');
+    out += '</div>';
+    return out;
+  }
+
+  function renderArchitecture(params) {
+    var f = params.route;
+    archState.filter = FILTERS.some(function (x) { return x.key === f; }) ? f : 'all';
+    if (archState.selected && !STAGE_BY_ID[archState.selected]) archState.selected = null;
+    var before = STAGES.filter(function (s) { return s.group === 'before'; });
+    var after = STAGES.filter(function (s) { return s.group === 'after'; });
+    var html = '<section class="screen arch" data-filter="' + archState.filter + '" aria-labelledby="screen-title">' +
+      '<div class="crumbs"><nav aria-label="Breadcrumb"><ol><li><a href="#/map">Mission Map</a></li><li><span aria-current="page">Pipeline Architecture</span></li></ol></nav><a class="back-link" href="#/map">' + icon('back') + 'Back to Mission Map</a></div>' +
+      '<div class="screen-head"><h1 id="screen-title" tabindex="-1">Pipeline Architecture</h1>' +
+      '<p>One shared route, then two separate environment pipelines. UAT and PROD have different starts, inputs and safeguards. Select any stage for details.</p></div>' +
+      '<div class="arch-tools">' +
+        '<div class="filter-group" role="group" aria-labelledby="filter-label"><span class="micro muted label" id="filter-label">Highlight route</span>' +
+          FILTERS.map(function (x) {
+            return '<button type="button" class="filter-btn" data-action="filter" data-route="' + x.key + '" aria-pressed="' + (archState.filter === x.key) + '" style="--f-col:' + x.col + '"><span class="dot" aria-hidden="true"></span>' + esc(x.label) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<ul class="arch-legend" aria-label="Stage legend">' +
+          '<li><span class="sw" aria-hidden="true"></span>' + icon('gear') + 'Automated stage</li>' +
+          '<li><span class="sw sw-approval" aria-hidden="true"></span>' + icon('gate') + 'Human approval gate</li>' +
+          '<li><span class="sw sw-cond" aria-hidden="true"></span>' + icon('branchIf') + 'Conditional stage ("If…")</li>' +
+          '<li><span class="sw sw-manual" aria-hidden="true"></span>' + icon('play') + 'Pipeline start</li>' +
+          '<li><span class="sw sw-human" aria-hidden="true"></span>' + icon('people') + 'Team step (not a pipeline stage)</li>' +
+        '</ul>' +
+      '</div>' +
+      '<div class="arch-layout">' +
+        '<div class="flow">' +
+          '<section class="lane lane-shared" aria-labelledby="lane-shared-title">' +
+            '<div class="lane-head"><h2 id="lane-shared-title">' + LANES.shared.label + '</h2><span class="lane-sub">' + LANES.shared.sub + '</span></div>' +
+            '<p class="subrow-label">Before merge <span class="tag tag-accent">PR validation · does not deploy</span></p>' + flowRowHTML(before) +
+            '<p class="shared-link"><svg viewBox="0 0 14 24" aria-hidden="true"><path d="M7 1v20M2 16l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Merged → post-merge CI starts (if Snowflake, JS7, data or Power BI files changed)</p>' +
+            '<p class="subrow-label">After merge <span class="tag tag-prod">Post-merge CI · packaging</span></p>' + flowRowHTML(after) +
+          '</section>' +
+          forkHTML() +
+          '<p class="split-note">Two separate pipelines. Each starts differently: UAT can start automatically after CI (or manually); PROD only by a manual release run.</p>' +
+          '<div class="lanes">' + laneColumnHTML('uat') + laneColumnHTML('prod') + '</div>' +
+          '<section class="lane lane-recovery" aria-labelledby="lane-recovery-title">' +
+            '<div class="lane-head"><h2 id="lane-recovery-title">' + icon('caution') + ' ' + LANES.recovery.label + '</h2><span class="lane-sub">' + LANES.recovery.sub + '</span></div>' +
+            flowRowHTML(STAGES.filter(function (s) { return s.route === 'recovery'; })) +
+            '<p class="lane-note muted" style="margin-top:12px">Reverts Snowflake R__ repeatable scripts only. Never a universal rollback. Follow the team\'s support and escalation process.</p>' +
+          '</section>' +
+          '<p class="footnote">Other pipeline files exist but are not on the normal route: ' + OTHER_PIPELINES.map(function (p) { return '<code>' + esc(p) + '</code>'; }).join(', ') + ' (manual test utilities, a generic skeleton, and a Power BI DEV pipeline).</p>' +
+        '</div>' +
+        '<aside class="detail" id="stage-detail" aria-labelledby="detail-title"><div id="detail-live" aria-live="polite">' + detailHTML() + '</div></aside>' +
+      '</div>' +
+      '</section>';
+    return { title: 'Pipeline Architecture', nav: 'architecture', html: html, after: placeDetailPanel };
+  }
+
+  /** On narrow screens, the detail panel sits directly beneath the selected stage. */
+  function placeDetailPanel() {
+    var panel = $('#stage-detail');
+    if (!panel) return;
+    var layout = $('.arch-layout');
+    if (isNarrow() && archState.selected) {
+      var wrap = $('[data-stage-wrap="' + archState.selected + '"]');
+      if (wrap) {
+        wrap.classList.add('has-detail');
+        panel.classList.add('inline-detail');
+        wrap.appendChild(panel);
+        return;
+      }
+    }
+    $all('.has-detail').forEach(function (w) { w.classList.remove('has-detail'); });
+    panel.classList.remove('inline-detail');
+    if (layout && panel.parentNode !== layout) layout.appendChild(panel);
+  }
+
+  function selectStage(id, btn) {
+    archState.selected = id;
+    $all('.stage').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-stage') === id)); });
+    $('#detail-live').innerHTML = detailHTML();
+    placeDetailPanel();
+    var s = STAGE_BY_ID[id];
+    if (isNarrow()) {
+      btn && btn.focus();
+    } else if (window.matchMedia && window.matchMedia('(max-width: 1099px)').matches) {
+      var h = $('#detail-title');
+      if (h) { h.focus({ preventScroll: true }); h.scrollIntoView({ block: 'start', behavior: prefersReduced() ? 'auto' : 'smooth' }); }
+    }
+    announce(s.label + ' details shown.');
+  }
+  function prefersReduced() { return !!(reducedMotionQuery && reducedMotionQuery.matches); }
+
+  function setFilter(key) {
+    archState.filter = key;
+    var root = $('.arch');
+    if (root) root.setAttribute('data-filter', key);
+    $all('.filter-btn').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-route') === key)); });
+    try { history.replaceState(null, '', key === 'all' ? '#/architecture' : '#/architecture?route=' + key); } catch (e) { /* file:// may block in some browsers; harmless */ }
+    var label = FILTERS.filter(function (f) { return f.key === key; })[0].label;
+    announce(key === 'all' ? 'Showing all routes.' : 'Showing ' + label + ' route highlighted. Other stages dimmed.');
+  }
+
+  /* ===== PROGRESS SCREEN ================================================= */
+  function destListHTML(compact) {
+    function row(d) {
+      return '<li><div class="dest-row" style="--row-accent:' + accentVar(d) + '">' +
+        (d.order ? '<span class="num" aria-hidden="true">' + d.order + '</span>' : '<span class="num adv" aria-hidden="true">ADV</span>') +
+        icon(d.glyph, 'glyph') +
+        '<span class="nm">' + (d.order ? '<span class="sr-only">Step ' + d.order + ': </span>' : '<span class="sr-only">Advanced: </span>') + esc(d.name) +
+          (compact ? '' : '<span class="sub">' + esc(d.purpose) + '</span>') + '</span>' +
+        '<span class="row-right">' + statusChip(d.id, { withHere: !compact }) +
+        '<a class="text-link open" href="#/dest/' + d.id + '" aria-label="Open ' + esc(d.name) + '">Open</a></span>' +
+      '</div></li>';
+    }
+    var main = RECOMMENDED.filter(function (id) { return DEST_BY_ID[id].order; }).map(function (id) { return row(DEST_BY_ID[id]); }).join('');
+    return '<ol class="dest-list">' + main + '</ol>' +
+      '<p class="list-subhead">Advanced · not part of normal route</p>' +
+      '<ul class="dest-list">' + row(DEST_BY_ID.recovery) + '</ul>';
+  }
+
+  function renderProgress() {
+    var c = Progress.counts();
+    var pct = Math.round(c.completed / 8 * 100);
+    var cont = firstIncomplete();
+    var html = '<section class="screen" aria-labelledby="screen-title">' +
+      '<div class="crumbs"><nav aria-label="Breadcrumb"><ol><li><a href="#/map">Mission Map</a></li><li><span aria-current="page">Progress</span></li></ol></nav><a class="back-link" href="#/map">' + icon('back') + 'Back to Mission Map</a></div>' +
+      '<div class="screen-head"><h1 id="screen-title" tabindex="-1">Progress</h1><p>Your learning progress across all eight destinations, in recommended order.</p></div>' +
+      '<div class="progress-layout">' +
+        '<section class="card summary-card" aria-labelledby="summary-title"><h2 id="summary-title" class="sr-only">Summary</h2>' +
+          '<p class="big-pct">' + pct + '% <span class="micro muted">complete</span></p>' +
+          '<p>' + c.completed + ' of 8 completed · ' + c.visited + ' visited</p>' +
+          '<div class="progress-bar" role="progressbar" aria-label="Destinations completed" aria-valuemin="0" aria-valuemax="8" aria-valuenow="' + c.completed + '" aria-valuetext="' + c.completed + ' of 8 completed, ' + c.visited + ' visited"><span style="width:' + pct + '%"></span><span class="visited-seg" style="width:' + (c.visited / 8 * 100) + '%"></span></div>' +
+          '<div>' + (cont ? '<a class="btn btn-primary" href="#/dest/' + cont.id + '">Continue: ' + esc(cont.name) + ' ' + icon('arrowRight') + '</a>' : '<a class="btn btn-primary" href="#/dest/debrief">Review Mission Debrief ' + icon('arrowRight') + '</a>') + '</div>' +
+          (Progress.isAvailable() ? '' : '<p class="storage-note">Progress can\'t be saved in this browser; it will reset when you close the page.</p>') +
+        '</section>' +
+        '<section aria-labelledby="list-title"><h2 id="list-title" style="font-size:1.25rem;margin-bottom:12px">Destinations</h2>' + destListHTML(false) + '</section>' +
+        '<section class="card reset-card" aria-labelledby="reset-title"><h2 id="reset-title" style="font-size:1.125rem">Reset progress</h2>' +
+          '<p>Clears visited and completed marks stored in this browser.</p>' +
+          '<button type="button" class="btn btn-danger-outline" id="reset-open" data-action="reset-open">' + icon('reset') + 'Reset progress…</button>' +
+        '</section>' +
+      '</div></section>';
+    return { title: 'Progress', nav: 'progress', html: html };
+  }
+
+  function renderNotFound() {
+    return { title: 'Not found', nav: null, html: '<section class="screen"><h1 id="screen-title" tabindex="-1">Destination not found</h1><p style="margin:12px 0">That location isn\'t on the map.</p><a class="btn btn-primary" href="#/map">Back to Mission Map</a></section>' };
+  }
+
+  /* ===== DIALOG (reset confirmation) ===================================== */
+  var dialogReturnFocus = null;
+  var dialogEl = $('#reset-dialog');
+  var supportsDialog = !!(dialogEl && typeof dialogEl.showModal === 'function');
+  var fallbackBackdrop = null;
+
+  function openResetDialog(trigger) {
+    dialogReturnFocus = trigger || document.activeElement;
+    dialogEl.returnValue = '';
+    if (supportsDialog) {
+      dialogEl.showModal();
+    } else {
+      fallbackBackdrop = document.createElement('div');
+      fallbackBackdrop.className = 'dialog-fallback-backdrop';
+      document.body.appendChild(fallbackBackdrop);
+      dialogEl.setAttribute('open', '');
+      dialogEl.setAttribute('role', 'dialog');
+      dialogEl.setAttribute('aria-modal', 'true');
+      dialogEl.classList.add('fallback-open');
+    }
+    $('#reset-cancel').focus();
+  }
+  function closeResetDialog(value) {
+    if (supportsDialog) { dialogEl.close(value); return; }
+    dialogEl.removeAttribute('open');
+    dialogEl.classList.remove('fallback-open');
+    if (fallbackBackdrop) { fallbackBackdrop.remove(); fallbackBackdrop = null; }
+    dialogEl.returnValue = value;
+    onDialogClosed();
+  }
+  function onDialogClosed() {
+    var confirmed = dialogEl.returnValue === 'reset';
+    if (confirmed) {
+      Progress.reset();
+      mapState.selected = null;
+      updateHeaderMeter();
+      render({ keepFocus: true });
+      announce('Progress reset.');
+      var btn = $('#reset-open');
+      if (btn) btn.focus(); else focusHeading();
+    } else if (dialogReturnFocus && document.contains(dialogReturnFocus)) {
+      dialogReturnFocus.focus();
+    }
+    dialogReturnFocus = null;
+  }
+  if (supportsDialog) {
+    dialogEl.addEventListener('close', onDialogClosed);
+  } else {
+    // Fallback: intercept form submit and keep focus inside.
+    dialogEl.querySelector('form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      closeResetDialog(e.submitter ? e.submitter.value : 'cancel');
+    });
+    dialogEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeResetDialog('cancel'); }
+      if (e.key === 'Tab') {
+        var a = $('#reset-cancel'), b = $('#reset-confirm');
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b.focus(); }
+        else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a.focus(); }
+      }
+    });
+  }
+
+  /* ===== ROUTER ========================================================== */
+  function parseHash() {
+    var h = (location.hash || '').replace(/^#/, '');
+    if (!h || h === '/') return { name: 'map', params: {} };
+    var qIndex = h.indexOf('?');
+    var path = qIndex >= 0 ? h.slice(0, qIndex) : h;
+    var params = {};
+    if (qIndex >= 0) {
+      h.slice(qIndex + 1).split('&').forEach(function (kv) {
+        var p = kv.split('=');
+        if (p[0]) params[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || '');
+      });
+    }
+    var parts = path.split('/').filter(Boolean);
+    if (parts[0] === 'dest' && parts[1]) return { name: 'dest', id: parts[1], params: params };
+    if (['map', 'architecture', 'current', 'progress'].indexOf(parts[0]) >= 0) return { name: parts[0], params: params };
+    return { name: 'notfound', params: params };
+  }
+
+  var firstRender = true;
+  function render(opts) {
+    var route = parseHash();
+    var view;
+    switch (route.name) {
+      case 'map': view = renderMap(); break;
+      case 'architecture': view = renderArchitecture(route.params); break;
+      case 'progress': view = renderProgress(); break;
+      case 'dest': view = renderBriefing(route.id); break;
+      case 'current':
+        var cur = Progress.current();
+        view = cur
+          ? renderBriefing(cur, { nav: 'current', note: 'Your current mission' })
+          : renderBriefing('command-base', { nav: 'current', note: 'You haven\'t started yet — here\'s the best place to begin.' });
+        break;
+      default: view = renderNotFound();
+    }
+    var main = $('#main');
+    main.innerHTML = view.html;
+    document.title = view.title + ' · Deployment Academy';
+    setActiveNav(view.nav, view.subPage);
+    updateHeaderMeter();
+    if (view.after) view.after();
+    if (!(opts && opts.keepFocus)) {
+      if (!firstRender) {
+        window.scrollTo(0, 0);
+        focusHeading();
+      }
+    }
+    firstRender = false;
+  }
+  function focusHeading() {
+    var h = $('#screen-title');
+    if (h) h.focus({ preventScroll: true });
+  }
+
+  /* ===== EVENTS ========================================================== */
+  function handleAction(el, evt) {
+    var action = el.getAttribute('data-action');
+    if (action === 'select') {
+      var id = el.getAttribute('data-dest');
+      // Route-list rows toggle; map nodes and the empty-state button select.
+      if (el.classList.contains('route-row') && mapState.selected === id) {
+        selectDestination(null, { silent: true });
+        announce('Preview closed.');
+      } else {
+        selectDestination(id);
+      }
+      if (!el.classList.contains('route-row') && !el.classList.contains('map-node')) {
+        var node = $('.map-node[data-dest="' + id + '"]');
+        if (isNarrow()) { var row = $('.route-row[data-dest="' + id + '"]'); if (row) row.focus(); }
+        else if (node) node.focus();
+      }
+    } else if (action === 'toggle-complete') {
+      var did = el.getAttribute('data-dest');
+      var nowDone = Progress.status(did) !== 'completed';
+      Progress.setCompleted(did, nowDone);
+      el.setAttribute('aria-pressed', String(nowDone));
+      el.innerHTML = icon(nowDone ? 'stDone' : 'stNot') + '<span>' + (nowDone ? 'Completed — undo' : 'Mark as complete') + '</span>';
+      var st = $('#brief-status');
+      if (st) st.innerHTML = statusChip(did);
+      updateHeaderMeter();
+      announce(DEST_BY_ID[did].name + (nowDone ? ' marked as complete.' : ' marked as not complete.'));
+    } else if (action === 'stage') {
+      selectStage(el.getAttribute('data-stage'), el);
+    } else if (action === 'filter') {
+      setFilter(el.getAttribute('data-route'));
+    } else if (action === 'reset-open') {
+      openResetDialog(el);
+    }
+  }
+
+  var mainEl = $('#main');
+  mainEl.addEventListener('click', function (e) {
+    var node = e.target.closest('.map-node');
+    if (node) { selectDestination(node.getAttribute('data-dest')); return; }
+    var el = e.target.closest('[data-action]');
+    if (el && mainEl.contains(el)) handleAction(el, e);
+  });
+  mainEl.addEventListener('dblclick', function (e) {
+    var node = e.target.closest('.map-node');
+    if (node) location.hash = '#/dest/' + node.getAttribute('data-dest');
+  });
+  mainEl.addEventListener('keydown', function (e) {
+    var node = e.target.closest && e.target.closest('.map-node');
+    if (node && (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar')) {
+      e.preventDefault();
+      selectDestination(node.getAttribute('data-dest'));
+      return;
+    }
+    if (e.key === 'Escape' && mapState.selected && $('.mission-map')) {
+      var sel = mapState.selected;
+      selectDestination(null, { silent: true });
+      announce('Selection cleared.');
+      var target = isNarrow() ? $('.route-row[data-dest="' + sel + '"]') : $('.map-node[data-dest="' + sel + '"]');
+      if (target) target.focus();
+    }
+  });
+
+  window.addEventListener('hashchange', function () {
+    // Leaving the map clears the transient preview selection.
+    if (parseHash().name !== 'map') mapState.selected = null;
+    render();
+  });
+  if (narrowQuery) {
+    var onNarrowChange = function () { if ($('#stage-detail')) placeDetailPanel(); };
+    if (narrowQuery.addEventListener) narrowQuery.addEventListener('change', onNarrowChange);
+    else if (narrowQuery.addListener) narrowQuery.addListener(onNarrowChange);
+  }
+
+  /** Crop empty bands from the map on small screens so the large numbers stay readable. */
+  var smallMapQuery = window.matchMedia ? window.matchMedia('(max-width: 599px)') : null;
+  function fitMapViewBox() {
+    var svg = $('.mission-map');
+    if (svg) svg.setAttribute('viewBox', smallMapQuery && smallMapQuery.matches ? '20 110 1170 530' : '0 0 1200 740');
+  }
+  if (smallMapQuery) {
+    if (smallMapQuery.addEventListener) smallMapQuery.addEventListener('change', fitMapViewBox);
+    else if (smallMapQuery.addListener) smallMapQuery.addListener(fitMapViewBox);
+  }
+
+  /* ===== INIT ============================================================ */
+  renderNav();
+  render();
+})();
+</script>
+</body>
+</html>
