@@ -17,7 +17,7 @@
      7. Briefing/Welcome  8. Mission Map       9. Lessons
     10. Architecture     11. Walkthroughs     12. Workspaces
     13. Catalogue & sims 14. Progress/Debrief 15. Glossary/popover/dialog
-    16. Responsive       17. Reduced motion   18. Print
+    15b. Onboarding tour 16. Responsive       17. Reduced motion   18. Print
    ========================================================================= */
 
 /* ===== 1. TOKENS ======================================================== */
@@ -652,11 +652,91 @@ dialog.app-dialog::backdrop { background: rgba(11,18,32,.75); }
 .app-dialog.fallback-open { display: block; position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 60; }
 .dialog-fallback-backdrop { position: fixed; inset: 0; background: rgba(11,18,32,.75); z-index: 59; }
 
+/* ===== 15b. ONBOARDING TOUR =========================================== */
+/* A full-viewport modal layer. When a step explains an interface area, the
+   spotlight's large shadow dims everything except that area; otherwise the
+   plain shade dims the app. The card is placed beside the spotlighted area
+   where space allows, centred when nothing is spotlighted, or docked as a
+   bottom sheet on narrow screens. */
+html.tour-lock { overflow: hidden; }
+html.tour-lock body { overflow: visible; } /* keep the viewport as the scroller so the sticky header still works */
+dialog.tour { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--text); overflow: hidden; }
+dialog.tour::backdrop { background: transparent; }
+dialog.tour.fallback-open { display: block; z-index: 70; }
+.tour-shade { position: absolute; inset: 0; background: rgba(11,18,32,.74); }
+.tour-spot { position: absolute; border-radius: var(--radius-l); pointer-events: none; box-shadow: 0 0 0 3px var(--accent), 0 0 0 9px rgba(56,189,248,.22), 0 0 0 200vmax rgba(11,18,32,.74); transition: top var(--dur) var(--ease), left var(--dur) var(--ease), width var(--dur) var(--ease), height var(--dur) var(--ease); }
+.tour-ping { position: absolute; width: 0; height: 0; pointer-events: none; }
+.tour-ping::before, .tour-ping::after { content: ""; position: absolute; left: -38px; top: -38px; width: 76px; height: 76px; border-radius: 50%; border: 2px solid var(--text-strong); }
+.tour-ping::after { animation: tour-ping 1.8s var(--ease) 3; opacity: 0; }
+@keyframes tour-ping { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+.tour-callout { position: absolute; max-width: 240px; margin: 0; padding: var(--s2) var(--s3); background: var(--panel-2); border: 1px solid var(--accent); border-radius: var(--radius-m); color: var(--text-strong); font-size: .875rem; font-weight: 600; line-height: 1.4; box-shadow: 0 8px 30px rgba(0,0,0,.45); pointer-events: none; }
+.tour-card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(500px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: var(--radius-l); box-shadow: 0 24px 70px rgba(0,0,0,.55); animation: tour-in var(--dur) var(--ease); }
+.tour-card.placed { transform: none; }
+.tour-card.sheet { left: var(--s3); right: var(--s3); top: auto; bottom: var(--s3); width: auto; transform: none; max-height: 60vh; max-height: 60dvh; }
+.tour-card.measuring { visibility: hidden; animation: none; }
+@keyframes tour-in { from { opacity: 0; } to { opacity: 1; } }
+.tour-head { display: grid; gap: var(--s2); padding: var(--s4) var(--s5) 0; }
+.tour-head .row { justify-content: space-between; flex-wrap: nowrap; }
+.tour-count { color: var(--muted); }
+.tour-x { min-width: 44px; min-height: 44px; margin: -10px -12px -10px 0; display: grid; place-items: center; background: transparent; border: 0; border-radius: var(--radius-s); color: var(--muted); cursor: pointer; }
+.tour-x:hover { color: var(--text-strong); }
+.tour-dots { display: flex; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.tour-dots li { margin: 0; height: 4px; flex: 1; border-radius: 2px; background: var(--panel-2); }
+.tour-dots li.done { background: var(--accent); }
+.tour-dots li.now { background: var(--text-strong); }
+.tour-body { overflow-y: auto; padding: var(--s3) var(--s5) var(--s4); display: grid; gap: var(--s3); align-content: start; }
+.tour-body h2 { font-size: 1.375rem; }
+.tour-body p + p { margin-top: 0; }
+.tour-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); padding: var(--s3) var(--s5) var(--s4); border-top: 1px solid var(--line); }
+.tour-foot .btn-row { margin-left: auto; }
+.tour-quiet { background: none; border: 0; padding: 0 var(--s1); min-height: 44px; cursor: pointer; color: var(--muted); font-weight: 600; font-size: .9375rem; text-decoration: underline; text-underline-offset: 3px; }
+.tour-quiet:hover { color: var(--text-strong); }
+.tour-emblem { display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s4); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-m); }
+.tour-emblem svg { width: 56px; height: 56px; flex: none; }
+.tour-flow { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); counter-reset: tf; }
+.tour-flow li { margin: 0; counter-increment: tf; display: grid; gap: 4px; align-content: start; padding: var(--s2) var(--s3); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-m); font-size: .8125rem; font-weight: 600; color: var(--text-strong); }
+.tour-flow li::before { content: counter(tf); width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--panel-2); color: var(--accent); font-size: .75rem; font-weight: 800; }
+.tour-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s2); }
+.tour-list li { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s3); align-items: start; font-size: .9375rem; }
+.tour-list .num { min-width: 26px; height: 26px; padding: 0 4px; border-radius: 13px; background: var(--panel-2); border: 1px solid var(--line); display: grid; place-items: center; font-weight: 700; font-size: .75rem; color: var(--text-strong); }
+.tour-list .num.adv { border-style: dashed; color: var(--muted); }
+.tour-list strong { color: var(--text-strong); }
+.tour-list .env { margin-left: 4px; vertical-align: 1px; }
+.tour-labels li { grid-template-columns: 196px minmax(0, 1fr); align-items: center; }
+.tour-labels .act { justify-self: start; }
+.tour-areas li { grid-template-columns: auto minmax(0, 1fr); }
+.tour-areas .chip { color: var(--text-strong); text-transform: uppercase; letter-spacing: .06em; font-size: .6875rem; font-weight: 700; }
+.tour-note { padding: var(--s3) var(--s4); background: var(--bg); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius-m); font-size: .9375rem; }
+.tour-cb { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--bg); border: 1px solid var(--accent); border-radius: var(--radius-m); }
+.tour-cb .icon-lg { color: var(--accent); width: 28px; height: 28px; }
+.tour-cb strong { color: var(--text-strong); display: block; }
+/* Recommended start highlight after the tour (Mission Map). */
+.map-node.is-recommended .node-halo { stroke: var(--accent); stroke-opacity: 1; stroke-width: 3; stroke-dasharray: none; }
+.beacon-flag.is-recommended .beacon-ring { opacity: 1; stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: beacon-pulse 1.6s var(--ease) 3; }
+@keyframes beacon-pulse { 0% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: .5; } 100% { transform: scale(1); opacity: 1; } }
+.route-row.is-recommended { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,.35); }
+.map-node.tour-demo .node-selected { opacity: 1; }
+.route-row.tour-demo { border-color: var(--text-strong); }
+@media (max-width: 599px) {
+  .tour-head { padding: var(--s3) var(--s4) 0; }
+  .tour-body { padding: var(--s3) var(--s4); }
+  .tour-foot { padding: var(--s3) var(--s4); }
+  .tour-body h2 { font-size: 1.1875rem; }
+  .tour-labels li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .tour-flow { grid-template-columns: minmax(0, 1fr); }
+  .tour-flow li { grid-template-columns: auto 1fr; align-items: center; }
+}
+
 /* ===== 16. RESPONSIVE =================================================== */
 @media (max-width: 1279px) {
   .app-header { gap: var(--s3); padding: 0 var(--s4); }
   .primary-nav a { padding: 0 var(--s3); }
   .meter-bar { width: 80px; }
+}
+/* Between 1100 and 1439px the navigation shares one row with the utilities:
+   show the utility buttons as icons (accessible names and tooltips remain). */
+@media (min-width: 1100px) and (max-width: 1439px) {
+  .util-btn .util-label { display: none; }
 }
 @media (max-width: 1099px) {
   .app-header { flex-wrap: wrap; gap: 0 var(--s3); padding: var(--s1) var(--s4); }
@@ -728,11 +808,14 @@ dialog.app-dialog::backdrop { background: rgba(11,18,32,.75); }
   .route-draw { animation: none !important; stroke-dashoffset: 0; }
   .screen { animation: none !important; }
   .pulse-dot { animation: none !important; opacity: 1; }
+  .tour-spot { transition: none !important; }
+  .tour-ping::after, .beacon-flag.is-recommended .beacon-ring { animation: none !important; }
+  .tour-card { animation: none !important; }
 }
 
 /* ===== 18. PRINT ======================================================== */
 @media print {
-  .app-top, .notices, .app-footer, .skip-link, .lesson-actions, .walk-controls, .sim-controls { display: none !important; }
+  dialog.tour, .app-top, .notices, .app-footer, .skip-link, .lesson-actions, .walk-controls, .sim-controls { display: none !important; }
   body { background: #fff; color: #000; }
 }
 </style>
@@ -751,8 +834,11 @@ dialog.app-dialog::backdrop { background: rgba(11,18,32,.75); }
       <ul id="nav-list"></ul>
     </nav>
     <div class="header-utils">
-      <button type="button" class="util-btn" data-action="glossary-open" aria-haspopup="dialog" aria-label="Open glossary">
+      <button type="button" class="util-btn" data-action="glossary-open" aria-haspopup="dialog" aria-label="Open glossary" title="Glossary">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7M8 11h7"/></svg><span class="util-label">Glossary</span>
+      </button>
+      <button type="button" class="util-btn" id="tour-help" data-action="tour-open" aria-haspopup="dialog" aria-label="Take the tour: a short guided introduction to the Academy" title="Take the tour">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg><span class="util-label">Take the tour</span>
       </button>
       <a class="header-meter" href="#/progress" id="header-meter">
         <span id="header-meter-text">0% overall</span>
@@ -787,6 +873,17 @@ dialog.app-dialog::backdrop { background: rgba(11,18,32,.75); }
       <button class="btn btn-danger" value="confirm" id="app-dialog-confirm">Confirm</button>
     </div>
   </form>
+</dialog>
+
+<!-- First-time onboarding tour: a full-viewport modal layer. The shade or the
+     spotlight dims the app; the card holds the step. Filled by Tour (script). -->
+<dialog class="tour" id="tour" aria-labelledby="tour-title" aria-describedby="tour-desc">
+  <div class="tour-shade" id="tour-shade"></div>
+  <div class="tour-spot" id="tour-spot" hidden></div>
+  <div class="tour-ping" id="tour-ping" hidden></div>
+  <p class="tour-callout" id="tour-callout" hidden></p>
+  <div class="tour-card" id="tour-card"></div>
+  <p class="sr-only" id="tour-live" aria-live="polite" aria-atomic="true"></p>
 </dialog>
 
 <!-- Glossary drawer root and inline-definition popover root (filled by script). -->
@@ -892,6 +989,56 @@ DA.BRIEFING = [
            'Every destination is open from the start. Your place is saved in this browser, so you can stop and resume. Use the Glossary button whenever a word is unfamiliar.'] },
   { id: 'enter', title: 'Enter Mission Control', visual: 'enter',
     body: ['Start at Command Base, or try the guided walkthroughs in **Your Deployment Mission**. You can come back to this briefing from Command Base at any time.'] }
+];
+
+/* ----- First-time onboarding tour (owner enhancement, Dec 2026) --------- */
+// Six steps shown as a modal over the Mission Map. `target` names the
+// interface area the step spotlights (see Tour.targetEl in the application):
+// 'map' (the map, or the destination list on small screens), 'journey',
+// 'nav' (persistent navigation) and 'command-base'. null means no spotlight.
+// Onboarding state is stored separately from learning progress.
+DA.TOUR = [
+  { id: 'welcome', title: 'Welcome to Deployment Academy', target: null,
+    body: ['This is your learning space to understand how a change moves from development through testing and into production.',
+           'You\'ll see what happens behind the scenes, which activities are automated, where people get involved, where approvals happen, and what a successful deployment actually means.',
+           '**Everything here is a simulation.** You won\'t be changing any real systems.'] },
+  { id: 'map', title: 'Your Mission Map', target: 'map', demo: 'change-outpost',
+    body: ['This map is your starting point. Each location represents a part of the deployment journey or a place where you can learn more.',
+           'Select a location to explore what happens there. You don\'t need to understand everything immediately — we\'ll guide you through it.'],
+    flow: ['Select a location', 'Read its preview', 'Open it when you\'re ready'] },
+  { id: 'journey', title: 'How the journey fits together', target: 'journey',
+    body: ['The numbered locations follow one change through delivery:'],
+    items: [
+      { dest: 'change-outpost', text: 'where a change begins.' },
+      { dest: 'validation', text: 'where a proposed change is checked before it is merged.' },
+      { dest: 'ci-artifact', text: 'where a merged change is packaged and stored, ready to deploy.' },
+      { dest: 'deployment-control', text: 'the inputs a deployment run takes, and how the package is prepared before anything deploys.' },
+      { dest: 'uat', env: 'uat', text: 'where the update is deployed so people can test and accept it. A successful run is not testing, acceptance or sign-off.' },
+      { dest: 'prod', env: 'prod', text: 'where a separately started production release is simulated.' },
+      { dest: 'recovery', text: 'an advanced learning area about recovery. It is not part of the normal route.' }
+    ],
+    note: '**UAT and PROD are separate journeys.** Each pipeline is started in its own way. Visiting the UAT Zone does not lead to PROD, and a UAT deployment never starts a production release.' },
+  { id: 'labels', title: 'Who does what?', target: null,
+    body: ['Steps throughout the Academy carry one of four activity labels:'],
+    labels: [
+      { k: 'auto', text: 'The system performs the activity.' },
+      { k: 'human', text: 'A person performs an action.' },
+      { k: 'decision', text: 'A person makes or authorises a decision, such as approving a run waiting at an approval gate. Who approves is for the team to confirm.' },
+      { k: 'outcome', text: 'The result of an activity.' }
+    ],
+    note: 'UAT and PROD have their own square environment tags, so you can tell an environment apart from an activity. Always read the label and icon, not just the colour.' },
+  { id: 'areas', title: 'More ways to learn', target: 'nav',
+    body: ['These four areas stay at the top of every screen:'],
+    areas: [
+      { key: 'map', text: 'Explore the learning destinations.' },
+      { key: 'architecture', text: 'See how the major systems and components fit together.' },
+      { key: 'catalogue', text: 'Explore what each pipeline is for, and watch simulated runs.' },
+      { key: 'progress', text: 'See completed scenarios, explored destinations and badges.' }
+    ] },
+  { id: 'start', title: 'Ready to begin?', target: 'command-base',
+    body: ['You\'re ready to start exploring.',
+           'We recommend beginning at **Command Base**. It introduces the deployment mission and helps you understand the example we\'ll use throughout the Academy.',
+           'You can explore the other destinations whenever you\'re ready.'] }
 ];
 
 /* ----- Destinations (nine, CLAUDE.md §6.3) ------------------------------ */
@@ -1705,7 +1852,7 @@ DA.PIPELINES = [
    ROUTER & VIEW LIFECYCLE · SHELL · BRIEFING · WELCOME BACK · MISSION MAP ·
    ARCHITECTURE · LESSONS · EXPLORE PANELS · DEPLOYMENT SANDBOX · MISSION &
    WALKTHROUGHS · WORKSPACES · CATALOGUE & SIMULATION ENGINE · MY PROGRESS ·
-   DEBRIEF & DOWNLOAD · ACTIONS · INIT
+   DEBRIEF & DOWNLOAD · ONBOARDING TOUR · ACTIONS · INIT
    Content is read from window.DA (content script blocks above).
    ========================================================================= */
 (function () {
@@ -1832,10 +1979,31 @@ DA.PIPELINES = [
         prod: { snowflake: true, js7: true, datafiles: true, powerbi: true, js7cal: false, dryRunOnly: false, stories: ['AIST-1234'], exclude: [] }
       };
     }
+    /** Onboarding tour state: separate from learning progress. `step` is the
+     *  0-based tour step to resume from, or null when nothing is in progress.
+     *  `legacy` marks a learner who used the Academy before the tour existed. */
+    function blankOnboarding() {
+      return { completed: false, completedAt: null, skipped: false, skippedAt: null, step: null, replay: false, legacy: false, legacyNoticed: false };
+    }
+    function normOnboarding(o, raw) {
+      var b = blankOnboarding();
+      if (!o || typeof o !== 'object') { b.legacy = !!(raw && raw.briefingSeen); return b; }
+      b.completed = o.completed === true;
+      b.skipped = o.skipped === true;
+      b.completedAt = isStr(o.completedAt) ? o.completedAt : null;
+      b.skippedAt = isStr(o.skippedAt) ? o.skippedAt : null;
+      var st = parseInt(o.step, 10);
+      b.step = (o.step !== null && st >= 0 && st < DA.TOUR.length) ? st : null;
+      b.replay = o.replay === true;
+      b.legacy = o.legacy === true;
+      b.legacyNoticed = o.legacyNoticed === true;
+      return b;
+    }
     function blank() {
       return {
         v: 2, rev: 0, resetAt: 0,
         briefingSeen: false, briefingStep: 0,
+        onboarding: blankOnboarding(),
         position: null,
         dest: {},
         scenarios: { package: { completed: false, step: null }, uat: { completed: false, step: null }, prod: { completed: false, step: null } },
@@ -1867,6 +2035,7 @@ DA.PIPELINES = [
       s.resetAt = typeof raw.resetAt === 'number' ? raw.resetAt : s.resetAt;
       s.briefingSeen = !!raw.briefingSeen;
       s.briefingStep = Math.max(0, Math.min(DA.BRIEFING.length - 1, parseInt(raw.briefingStep, 10) || 0));
+      s.onboarding = normOnboarding(raw.onboarding, raw);
       if (raw.position && typeof raw.position.route === 'string' && raw.position.route.charAt(0) === '#') s.position = { route: raw.position.route.slice(0, 200), at: raw.position.at || null };
       Object.keys(raw.dest || {}).forEach(function (id) { if (DEST[id]) s.dest[id] = { explored: !!(raw.dest[id] && raw.dest[id].explored), at: (raw.dest[id] && typeof raw.dest[id].at === 'number') ? raw.dest[id].at : 0 }; });
       Object.keys(s.scenarios).forEach(function (id) {
@@ -1918,6 +2087,7 @@ DA.PIPELINES = [
           });
           if (old && DEST[old.current]) s.position = { route: '#/dest/' + old.current, at: null };
           s.briefingSeen = true; // a returning learner
+          s.onboarding.legacy = true; // not offered the tour automatically
         } catch (e) { /* unreadable legacy data: start fresh */ }
         try { ls.removeItem(CFG.legacyKeys[i]); } catch (e) { /* ignore */ }
         return s;
@@ -1956,6 +2126,11 @@ DA.PIPELINES = [
       }
       if (other.resetAt < state.resetAt) return; // ours is the newer reset
       state.briefingSeen = state.briefingSeen || other.briefingSeen;
+      // Onboarding: a finish or skip in another tab is kept; our step stays.
+      var a = state.onboarding, b = other.onboarding;
+      if (b.completed && !a.completed) { a.completed = true; a.completedAt = b.completedAt; a.skipped = false; }
+      if (b.skipped && !a.skipped && !a.completed) { a.skipped = true; a.skippedAt = b.skippedAt; }
+      a.legacyNoticed = a.legacyNoticed || b.legacyNoticed;
       Object.keys(other.dest).forEach(function (id) {
         // Latest explicit change wins, so marking and un-marking both survive across tabs.
         var mine = state.dest[id], theirs = other.dest[id];
@@ -2008,8 +2183,10 @@ DA.PIPELINES = [
       onExternalChange: function (fn) { listeners.push(fn); },
       resetProgress: function () {
         var keepWs = null;
+        var keepOnboarding = state.onboarding; // onboarding is not learning progress
         state = blank();
         state.briefingSeen = true;
+        state.onboarding = keepOnboarding;
         state.resetAt = Date.now();
         save();
         return keepWs;
@@ -2292,6 +2469,7 @@ DA.PIPELINES = [
       if (!firstRender) { window.scrollTo(0, 0); focusHeading(); }
     }
     firstRender = false;
+    if (Tour.isOpen()) Tour.relayout(); // keep the tour spotlight on the re-rendered screen
   }
   function focusHeading() { var h = $('#screen-title'); if (h) h.focus({ preventScroll: true }); }
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
@@ -2415,7 +2593,9 @@ DA.PIPELINES = [
   };
 
   /* ===== MISSION MAP (nine destinations; CP2/CP3) ======================== */
-  var mapState = { selected: null, drawn: false };
+  // recommend: a destination highlighted as the recommended start (set when
+  // the onboarding tour ends with "Enter Mission Control"; cleared on leaving the map).
+  var mapState = { selected: null, drawn: false, recommend: null };
   function currentDestId() {
     var p = Store.get().position;
     if (!p) return null;
@@ -2427,11 +2607,11 @@ DA.PIPELINES = [
   function nodeLabel(d) {
     var st = Progress.destStatus(d.id);
     var pre = d.adv ? 'Advanced, off the normal route. ' : (d.id === 'uat' || d.id === 'prod') ? 'Step 6, one of two separate pipelines. ' : 'Step ' + d.num + '. ';
-    return pre + d.name + '. ' + st.label + (currentDestId() === d.id ? ', you are here' : '') + (d.id === 'debrief' && Progress.allScenariosDone() ? ', all walkthroughs complete, recommended next' : '');
+    return pre + d.name + '. ' + st.label + (currentDestId() === d.id ? ', you are here' : '') + (d.id === 'debrief' && Progress.allScenariosDone() ? ', all walkthroughs complete, recommended next' : '') + (mapState.recommend === d.id ? ', recommended starting point' : '');
   }
   function mapNodeSVG(d, interactive) {
     var m = d.map, r = m.r, st = Progress.destStatus(d.id);
-    var cls = 'map-node st-' + st.key + (currentDestId() === d.id ? ' is-current' : '') + (mapState.selected === d.id ? ' is-selected' : '') + (d.adv ? ' node-adv' : '') + (d.id === 'debrief' && Progress.allScenariosDone() ? ' is-highlight' : '');
+    var cls = 'map-node st-' + st.key + (currentDestId() === d.id ? ' is-current' : '') + (mapState.selected === d.id ? ' is-selected' : '') + (d.adv ? ' node-adv' : '') + (d.id === 'debrief' && Progress.allScenariosDone() ? ' is-highlight' : '') + (mapState.recommend === d.id ? ' is-recommended' : '');
     var a = interactive ? ' role="button" tabindex="0" aria-pressed="' + (mapState.selected === d.id) + '" aria-label="' + esc(nodeLabel(d)) + '"' : ' aria-hidden="true"';
     var out = '<g class="' + cls + '" data-dest="' + d.id + '"' + a + ' style="--node-accent:' + accentVar(d) + '" transform="translate(' + m.cx + ' ' + m.cy + ')">';
     function shape(rr, c) {
@@ -2521,7 +2701,7 @@ DA.PIPELINES = [
         mapCap('cap-prod', 1010, 676, 330, ['<tspan class="k">PROD</tspan> · separate manual release run']) +
         mapCap('cap-adv', 560, 720, 300, ['Advanced · not part of the normal route']) +
       '</g>' +
-      '<g class="beacon-flag" aria-hidden="true" transform="translate(' + cb.cx + ' ' + cb.cy + ')"><circle class="beacon-ring" r="' + (cb.r + 14) + '"/><rect x="-56" y="' + (-cb.r - 48) + '" width="112" height="26" rx="13"/><text y="' + (-cb.r - 30) + '">START HERE</text></g>' +
+      '<g class="beacon-flag' + (mapState.recommend === 'command-base' ? ' is-recommended' : '') + '" aria-hidden="true" transform="translate(' + cb.cx + ' ' + cb.cy + ')"><circle class="beacon-ring" r="' + (cb.r + 14) + '"/><rect x="-56" y="' + (-cb.r - 48) + '" width="112" height="26" rx="13"/><text y="' + (-cb.r - 30) + '">START HERE</text></g>' +
       '<g>' + nodes + '</g>' +
     '</svg>';
   }
@@ -2530,7 +2710,7 @@ DA.PIPELINES = [
     var out = '<div class="preview">';
     out += '<p class="micro muted">' + (d.adv ? 'Advanced · off the normal route' : (d.id === 'uat' || d.id === 'prod') ? 'Step 6 · one of two separate pipelines' : 'Step ' + d.num) + '</p>';
     out += '<h2 id="preview-title">' + esc(d.name) + (d.subtitle ? ' <span class="muted" style="font-weight:500">/ ' + esc(d.subtitle) + '</span>' : '') + '</h2>';
-    out += '<p>' + fmt(d.purpose) + '</p><div class="row">' + statusChip(st) + (currentDestId() === d.id ? '<span class="chip is-here">' + icon('pin') + 'You are here</span>' : '') + (d.env ? envTag(d.env) : '') + '</div>';
+    out += '<p>' + fmt(d.purpose) + '</p><div class="row">' + statusChip(st) + (currentDestId() === d.id ? '<span class="chip is-here">' + icon('pin') + 'You are here</span>' : '') + (mapState.recommend === d.id ? '<span class="chip is-here">' + icon('flag') + 'Recommended starting point</span>' : '') + (d.env ? envTag(d.env) : '') + '</div>';
     if (d.startLine) out += '<p class="start-line">' + icon(d.id === 'prod' ? 'person' : 'gear') + esc(d.startLine) + '</p>';
     if (d.scenario) out += '<p class="small">' + icon('play') + ' Guided walkthrough: ' + esc(SCEN[d.scenario].title) + ' · ' + esc(Progress.scenarioStatus(d.scenario).label) + '</p>';
     out += '<div class="btn-row"><a class="btn btn-primary" href="' + destHref(d.id) + '">Open ' + esc(d.name) + ' ' + icon('arrowRight') + '</a></div></div>';
@@ -2539,10 +2719,10 @@ DA.PIPELINES = [
   function routeRowHTML(d) {
     var st = Progress.destStatus(d.id);
     var sub = d.startLine || (d.adv ? 'Advanced · not part of the normal route' : d.id === 'debrief' ? 'Learning recap' : d.id === 'deployment-control' ? 'Inputs for two separate pipelines' : '');
-    return '<li><a class="route-row" href="' + destHref(d.id) + '" style="--row-accent:' + accentVar(d) + '">' +
+    return '<li><a class="route-row' + (mapState.recommend === d.id ? ' is-recommended' : '') + '" href="' + destHref(d.id) + '" style="--row-accent:' + accentVar(d) + '">' +
       '<span class="num" aria-hidden="true">' + esc(d.num) + '</span>' +
       '<span class="name"><strong>' + (d.adv ? '<span class="sr-only">Advanced: </span>' : '<span class="sr-only">Step ' + d.num + ': </span>') + esc(d.name) + '</strong>' + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') +
-      '<span class="chips">' + statusChip(st) + (currentDestId() === d.id ? '<span class="chip is-here">' + icon('pin') + 'You are here</span>' : '') + (d.id === 'debrief' && Progress.allScenariosDone() ? '<span class="chip st-completed">Recommended now</span>' : '') + '</span></span>' +
+      '<span class="chips">' + statusChip(st) + (currentDestId() === d.id ? '<span class="chip is-here">' + icon('pin') + 'You are here</span>' : '') + (d.id === 'debrief' && Progress.allScenariosDone() ? '<span class="chip st-completed">Recommended now</span>' : '') + (mapState.recommend === d.id ? '<span class="chip is-here">Recommended start</span>' : '') + '</span></span>' +
       icon('chevron') + '</a></li>';
   }
   function legendHTML() {
@@ -2734,7 +2914,7 @@ DA.PIPELINES = [
           '<h3>Environment tags: where a deployment goes</h3><ul class="key-list"><li>' + envTag('uat') + '<span>' + esc(DA.ENVS.uat.meaning) + ' Square tag, flask icon.</span></li><li>' + envTag('prod') + '<span>' + esc(DA.ENVS.prod.meaning) + ' Square tag, server icon.</span></li></ul>' +
           '<p class="small muted">UAT and OUTCOME share teal; PROD and DECISION / APPROVAL share violet. Read the text and the icon, never the colour alone.</p>' +
           '<h3>Labels on simulated content</h3><div class="row">' + simChip() + '<span class="small">anything that imitates a pipeline result</span></div><div class="row">' + fictChip() + '<span class="small">story identifiers and sample data</span></div>' +
-          '<div class="btn-row" style="margin-top:8px"><a class="btn btn-primary" href="#/mission">Your Deployment Mission</a><a class="btn" href="#/briefing?step=0">Replay the briefing</a><button type="button" class="btn btn-quiet" data-action="glossary-open">' + icon('book') + 'Open glossary</button></div>' +
+          '<div class="btn-row" style="margin-top:8px"><a class="btn btn-primary" href="#/mission">Your Deployment Mission</a><a class="btn" href="#/briefing?step=0">Replay the briefing</a><button type="button" class="btn" data-action="tour-open" aria-haspopup="dialog">Take the tour</button><button type="button" class="btn btn-quiet" data-action="glossary-open">' + icon('book') + 'Open glossary</button></div>' +
           '<div class="callout boundary" role="note">' + icon('shield') + '<div><h3>Safety boundary</h3><p class="small">No live connections, credentials, real approvals or deployments. Seeing how a step works does not give you permission to perform it.</p></div></div></div>';
       case 'pr-card':
         return '<div class="visual-card"><div class="artefact"><div class="artefact-head"><div><p class="micro muted">Pull request ' + fictChip() + '</p><h2 style="font-size:1.125rem">' + esc(S.pr) + ' · ' + esc(S.story) + ': ' + esc(S.title) + '</h2></div><span class="chip">' + icon('branch') + 'feature/AIST-1234-reserve-summary → main</span></div>' +
@@ -3350,6 +3530,317 @@ DA.PIPELINES = [
     return { title: 'Not found', nav: null, html: '<section class="screen" aria-labelledby="screen-title"><h1 id="screen-title" tabindex="-1">Page not found</h1><p style="margin:12px 0">That location is not in the Academy. Your progress is unaffected.</p><a class="btn btn-primary" href="#/map">Back to Mission Map</a></section>' };
   };
 
+  /* ===== ONBOARDING TOUR (first-time guided tour) ======================== */
+  // A six-step modal over the Mission Map (content: DA.TOUR). Opens
+  // automatically on a first visit, and any time from "Take the tour" in the
+  // header. Its state is Store.get().onboarding, kept apart from learning
+  // progress: the tour never changes destinations, walkthroughs, badges or the
+  // progress formula. Uses a native modal <dialog> so the rest of the app is
+  // inert while it is open; a spotlight dims everything except the interface
+  // area a step explains, and the card sits beside that area where it fits.
+  var Tour = (function () {
+    var dlg = $('#tour'), card = $('#tour-card'), shade = $('#tour-shade'), spot = $('#tour-spot');
+    var ping = $('#tour-ping'), callout = $('#tour-callout'), live = $('#tour-live');
+    var supports = !!(dlg && typeof dlg.showModal === 'function');
+    var S = null;          // open session: { step, mode, auto, opener, origin, closing }
+    var demoEl = null, rafId = 0;
+    var TOTAL = DA.TOUR.length;
+
+    function ob() { return Store.get().onboarding; }
+    function isOpen() { return !!S; }
+    function shouldAutoLaunch() { var o = ob(); return !o.completed && !o.skipped && o.step === null && !o.legacy; }
+    function wasInterrupted() { var o = ob(); return !o.completed && !o.skipped && o.step !== null; }
+    function say(msg) { live.textContent = ''; window.setTimeout(function () { live.textContent = msg; }, 40); }
+
+    /* --- content ---------------------------------------------------------- */
+    function navItem(key) { return NAV.filter(function (n) { return n.key === key; })[0]; }
+    function visualHTML(t) {
+      if (t.id === 'welcome') {
+        return '<div class="tour-emblem"><svg viewBox="0 0 200 200" aria-hidden="true" focusable="false"><circle cx="100" cy="100" r="80" fill="none" stroke="#38BDF8" stroke-width="8"/><circle cx="100" cy="100" r="38" fill="none" stroke="#A78BFA" stroke-width="8"/><path d="M100 20v30M100 150v30M20 100h30M150 100h30" stroke="#2DD4BF" stroke-width="8" stroke-linecap="round"/></svg>' +
+          '<div class="stack"><div class="row">' + simChip() + '</div><p class="small">Not connected to Azure DevOps or any other system. Story, data and results are fictional.</p></div></div>';
+      }
+      if (t.flow) return '<ol class="tour-flow" aria-label="How to use the map">' + t.flow.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ol>';
+      if (t.items) {
+        return '<ul class="tour-list">' + t.items.map(function (it) {
+          var d = DEST[it.dest];
+          return '<li><span class="num' + (d.adv ? ' adv' : '') + '" aria-hidden="true">' + esc(d.num) + '</span><span><strong>' + esc(d.name) + '</strong>' + (it.env ? envTag(it.env) : '') + ' — ' + esc(it.text) + '</span></li>';
+        }).join('') + '</ul>' + (t.note ? '<p class="tour-note">' + fmt(t.note) + '</p>' : '');
+      }
+      if (t.labels) {
+        return '<ul class="tour-list tour-labels">' + t.labels.map(function (l) { return '<li>' + actPill(l.k) + '<span>' + esc(l.text) + '</span></li>'; }).join('') + '</ul>' +
+          '<p class="tour-note small">' + envTag('uat') + ' ' + envTag('prod') + '<br>' + fmt(t.note) + '</p>';
+      }
+      if (t.areas) {
+        return '<ul class="tour-list tour-areas">' + t.areas.map(function (a) { var n = navItem(a.key); return '<li><span class="chip">' + icon(n.icon) + esc(n.label) + '</span><span>' + esc(a.text) + '</span></li>'; }).join('') + '</ul>';
+      }
+      if (t.id === 'start') {
+        return '<div class="tour-cb">' + icon('flag', 'icon icon-lg') + '<span><strong>Command Base · Start Here</strong><span class="small muted">Recommended first stop · marked START HERE on the map</span></span></div>';
+      }
+      return '';
+    }
+    function headHTML(label) {
+      return '<div class="tour-head"><div class="row"><p class="micro tour-count" id="tour-desc">' + label + '</p>' +
+        '<button type="button" class="tour-x" data-action="tour-esc" aria-label="Close the tour">' + icon('close') + '</button></div>';
+    }
+    function stepHTML(i) {
+      var t = DA.TOUR[i], last = i === TOTAL - 1;
+      return headHTML('Deployment Academy tour · Step ' + (i + 1) + ' of ' + TOTAL) +
+        '<ol class="tour-dots" aria-hidden="true">' + DA.TOUR.map(function (x, j) { return '<li class="' + (j < i ? 'done' : j === i ? 'now' : '') + '"></li>'; }).join('') + '</ol></div>' +
+        '<div class="tour-body"><h2 id="tour-title" tabindex="-1">' + esc(t.title) + '</h2>' + paras(t.body) + visualHTML(t) + '</div>' +
+        '<div class="tour-foot">' +
+          (last ? '<button type="button" class="tour-quiet" data-action="tour-finish" id="tour-btn-finish">Finish tour</button>'
+                : '<button type="button" class="tour-quiet" data-action="tour-skip" id="tour-btn-skip">Skip tour</button>') +
+          '<div class="btn-row">' +
+            (i > 0 ? '<button type="button" class="btn btn-quiet" data-action="tour-back" id="tour-btn-back">' + icon('back') + 'Back</button>' : '') +
+            (last ? '<button type="button" class="btn btn-primary" data-action="tour-enter" id="tour-btn-primary">Enter Mission Control ' + icon('arrowRight') + '</button>'
+                  : '<button type="button" class="btn btn-primary" data-action="tour-next" id="tour-btn-primary">Next ' + icon('arrowRight') + '</button>') +
+          '</div></div>';
+    }
+    function resumeHTML() {
+      var i = S.step, t = DA.TOUR[i];
+      return headHTML('Deployment Academy tour') + '</div>' +
+        '<div class="tour-body"><h2 id="tour-title" tabindex="-1">Pick up the tour where you left off?</h2>' +
+          '<p>You stopped at <strong>step ' + (i + 1) + ' of ' + TOTAL + ': ' + esc(t.title) + '</strong>.</p>' +
+          '<p class="small muted">The tour only explains the Academy. Your learning progress is not affected whichever you choose.</p></div>' +
+        '<div class="tour-foot"><button type="button" class="tour-quiet" data-action="tour-later" id="tour-btn-later">' + (S.auto ? 'Not now' : 'Cancel') + '</button>' +
+          '<div class="btn-row"><button type="button" class="btn btn-quiet" data-action="tour-restart" id="tour-btn-restart">Start from the beginning</button>' +
+          '<button type="button" class="btn btn-primary" data-action="tour-resume" id="tour-btn-primary">Resume tour ' + icon('arrowRight') + '</button></div></div>';
+    }
+    function confirmHTML() {
+      return headHTML('Deployment Academy tour · Step ' + (S.step + 1) + ' of ' + TOTAL) + '</div>' +
+        '<div class="tour-body"><h2 id="tour-title" tabindex="-1">Leave the tour?</h2>' +
+          '<p>We\'ll remember that you were on step ' + (S.step + 1) + ' of ' + TOTAL + '. You can pick up where you left off from <strong>Take the tour</strong> at the top of the screen.</p>' +
+          '<p class="small muted">Your learning progress is not affected.</p></div>' +
+        '<div class="tour-foot"><span></span><div class="btn-row"><button type="button" class="btn btn-quiet" data-action="tour-leave" id="tour-btn-leave">Leave tour</button>' +
+          '<button type="button" class="btn btn-primary" data-action="tour-keep" id="tour-btn-primary">Keep going</button></div></div>';
+    }
+
+    /* --- interface targets and placement ----------------------------------- */
+    function targetEl(kind) {
+      if (kind === 'map') return isSmall() ? $('.route-list') : $('.map-card');
+      if (kind === 'journey') return $('.map-card');
+      if (kind === 'nav') return $('.primary-nav');
+      if (kind === 'command-base') return isSmall() ? $('.route-list a[href="#/dest/command-base"]') : $('.map-node[data-dest="command-base"][role="button"]');
+      return null;
+    }
+    function demoTarget(id) { return isSmall() ? $('.route-list a[href="#/dest/' + id + '"]') : $('.map-node[data-dest="' + id + '"][role="button"]'); }
+    function clearDemo() {
+      if (demoEl) { demoEl.classList.remove('tour-demo'); demoEl = null; }
+      ping.hidden = true; callout.hidden = true;
+    }
+    function stickyOffset() {
+      var top = $('.app-top');
+      return top && window.getComputedStyle(top).position === 'sticky' ? top.offsetHeight : 0;
+    }
+    function vw() { return document.documentElement.clientWidth; }
+    function vh() { return window.innerHeight; }
+    function overlaps(a, b) { return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; }
+
+    function layout() {
+      if (!S) return;
+      clearDemo();
+      var t = S.mode === 'step' ? DA.TOUR[S.step] : null;
+      var el = t && t.target ? targetEl(t.target) : null;
+      card.className = 'tour-card'; card.style.left = card.style.top = card.style.width = '';
+      if (!el) { spot.hidden = true; shade.hidden = false; return; }
+
+      // Bring the area into view below the sticky header.
+      // Bring the area into view below the sticky header, only if needed.
+      function rectOf() {
+        var a = el.getBoundingClientRect(), b = t.target === 'command-base' && !isSmall() ? $('.beacon-flag') : null;
+        if (!b) return a;
+        b = b.getBoundingClientRect();
+        return { left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) };
+      }
+      var off = stickyOffset();
+      if (t.target === 'nav') window.scrollTo(0, 0);
+      else {
+        var r0 = rectOf();
+        if (r0.top < off + 8 || r0.bottom > vh() - 8) window.scrollTo(0, Math.max(0, r0.top + window.pageYOffset - off - 16));
+      }
+      var r, sr, pad = t.target === 'command-base' ? 10 : 6, W = vw(), H = vh();
+      function setSpot() {
+        r = rectOf();
+        sr = { left: Math.max(4, r.left - pad), top: Math.max(4, r.top - pad), right: Math.min(W - 4, r.right + pad), bottom: Math.min(H - 4, r.bottom + pad) };
+        spot.style.left = sr.left + 'px'; spot.style.top = sr.top + 'px';
+        spot.style.width = Math.max(0, sr.right - sr.left) + 'px'; spot.style.height = Math.max(0, sr.bottom - sr.top) + 'px';
+      }
+      shade.hidden = true; spot.hidden = false;
+      setSpot();
+
+      // Place the card beside the area if it fits, otherwise dock it as a sheet.
+      var gap = 16, M = 16, placed = null;
+      function measure(width) { card.className = 'tour-card placed measuring'; card.style.width = width + 'px'; card.style.left = '0px'; card.style.top = '0px'; return card.offsetHeight; }
+      if (W >= 768) {
+        var right = W - sr.right - gap - M, left = sr.left - gap - M;
+        var cw = Math.min(460, Math.max(right, left));
+        if (cw >= 320) {
+          var ch = measure(cw);
+          var x = right >= left ? sr.right + gap : sr.left - gap - cw;
+          var y = Math.min(Math.max(M, sr.top), Math.max(M, H - ch - M));
+          placed = { x: x, y: y, w: cw };
+        } else {
+          var w2 = Math.min(500, W - 2 * M), ch2 = measure(w2);
+          var cx = Math.min(Math.max(M, (sr.left + sr.right) / 2 - w2 / 2), W - w2 - M);
+          if (H - sr.bottom - gap - M >= ch2) placed = { x: cx, y: sr.bottom + gap, w: w2 };
+          else if (sr.top - gap - M >= ch2) placed = { x: cx, y: sr.top - gap - ch2, w: w2 };
+        }
+      }
+      if (placed) {
+        card.className = 'tour-card placed';
+        card.style.width = placed.w + 'px'; card.style.left = placed.x + 'px'; card.style.top = placed.y + 'px';
+      } else {
+        card.className = 'tour-card sheet'; card.style.width = card.style.left = card.style.top = '';
+        // Keep the explained area visible above the sheet.
+        var sheetTop = card.getBoundingClientRect().top;
+        if (r.bottom + pad > sheetTop - 8) {
+          var dy = r.top - pad - (off + 12);
+          if (dy > 0) { window.scrollTo(0, window.pageYOffset + dy); setSpot(); }
+        }
+      }
+      if (t.demo) showDemo(t.demo);
+    }
+    /** Step 2: show how a destination is selected, on a real map location. */
+    function showDemo(id) {
+      var n = demoTarget(id);
+      if (!n) return;
+      demoEl = n; n.classList.add('tour-demo');
+      var r = n.getBoundingClientRect(), cr = card.getBoundingClientRect();
+      if (isSmall()) return; // the list row's own outline is the cue; a callout would cover the next row
+      var cx = r.left + r.width / 2, cy = r.top + Math.min(r.height / 2, 60);
+      ping.style.left = cx + 'px'; ping.style.top = cy + 'px'; ping.hidden = false;
+      callout.textContent = 'Select a location like this one to preview it';
+      callout.hidden = false;
+      var w = callout.offsetWidth, h = callout.offsetHeight;
+      var x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw() - w - 8);
+      var y = r.bottom + 10;
+      if (y + h > vh() - 8) y = r.top - h - 10;
+      callout.style.left = x + 'px'; callout.style.top = y + 'px';
+      var box = { left: x, top: y, right: x + w, bottom: y + h };
+      if (overlaps(box, cr) || y < 0) callout.hidden = true;
+      if (!ping.hidden && overlaps({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }, cr)) ping.hidden = true;
+    }
+    function relayout() { if (!S) return; window.cancelAnimationFrame(rafId); rafId = window.requestAnimationFrame(layout); }
+    window.addEventListener('resize', relayout);
+
+    /* --- open, move, close ------------------------------------------------- */
+    function paint(html, focusId) {
+      card.innerHTML = html;
+      layout();
+      var f = focusId && document.getElementById(focusId);
+      (f || $('#tour-title')).focus({ preventScroll: true });
+    }
+    function showStep(i, focusId) {
+      S.step = i; S.mode = 'step';
+      Store.update(function (s) { s.onboarding.step = i; });
+      paint(stepHTML(i), focusId);
+      if (focusId) say('Step ' + (i + 1) + ' of ' + TOTAL + ': ' + DA.TOUR[i].title);
+    }
+    /** opts: { step, resume (offer resume/restart first), auto (opened by the app) } */
+    function open(opts) {
+      if (S) return;
+      opts = opts || {};
+      var r = parseHash();
+      S = { step: opts.step || 0, mode: 'step', auto: !!opts.auto, opener: opts.auto ? null : document.activeElement, origin: null };
+      // The tour explains the Mission Map, so it is shown over it. Remember
+      // where the learner was so closing returns them there.
+      // (replaceState keeps the browser history clean; render is synchronous.)
+      if (r.parts[0] && r.parts[0] !== 'map') { S.origin = r.raw; history.replaceState(null, '', '#/map'); render({ keepFocus: true }); }
+      Popover.close(true);
+      if (Glossary.isOpen()) Glossary.close();
+      document.documentElement.classList.add('tour-lock');
+      if (supports) dlg.showModal();
+      else {
+        dlg.setAttribute('open', ''); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.classList.add('fallback-open');
+        $all('.app-top, #notices, main, .app-footer, .skip-link').forEach(function (n) { n.setAttribute('inert', ''); n.setAttribute('aria-hidden', 'true'); });
+      }
+      if (opts.resume) { S.mode = 'resume'; paint(resumeHTML(), null); }
+      else {
+        if (ob().completed && !opts.auto) Store.update(function (s) { s.onboarding.replay = true; });
+        showStep(S.step, null);
+      }
+    }
+    function teardown() {
+      clearDemo();
+      var sess = S; S = null;
+      document.documentElement.classList.remove('tour-lock');
+      if (supports) { if (dlg.open) { sess.closing = true; dlg.close(); } }
+      else {
+        dlg.removeAttribute('open'); dlg.classList.remove('fallback-open');
+        $all('[inert]').forEach(function (n) { n.removeAttribute('inert'); n.removeAttribute('aria-hidden'); });
+      }
+      card.innerHTML = ''; live.textContent = '';
+      return sess;
+    }
+    function restoreFocus(sess) {
+      var f = sess.opener;
+      if (f && document.contains(f) && f !== document.body) f.focus();
+      else { var h = $('#screen-title'); if (h) h.focus({ preventScroll: true }); }
+    }
+    /** how: 'enter' | 'finish' | 'skip' | 'leave' | 'later' */
+    function close(how) {
+      if (!S) return;
+      var step = S.step, auto = S.auto;
+      Store.update(function (s) {
+        var o = s.onboarding;
+        s.briefingSeen = true; // the tour replaces the automatic first-visit briefing
+        if (how === 'enter' || how === 'finish') { o.completed = true; o.completedAt = o.completedAt || new Date().toISOString(); o.skipped = false; o.step = null; o.replay = false; }
+        else if (how === 'skip') { if (!o.completed) { o.skipped = true; o.skippedAt = new Date().toISOString(); } o.step = null; o.replay = false; }
+        else if (how === 'later') { if (auto && !o.completed) { o.skipped = true; o.skippedAt = new Date().toISOString(); } }
+        else if (how === 'leave') { o.step = step; }
+      });
+      var sess = teardown();
+      if (how === 'enter') { highlightStart(); return; }
+      if (sess.origin) { history.replaceState(null, '', sess.origin); render({ keepFocus: true }); }
+      restoreFocus(sess);
+      if (how === 'skip') Notices.add({ id: 'tour', text: 'Tour skipped. You can take it whenever you like from **Take the tour** at the top of the screen.' });
+      if (how === 'leave') Notices.add({ id: 'tour', text: 'Tour paused at step ' + (step + 1) + ' of ' + TOTAL + '. Pick it up any time from **Take the tour** at the top of the screen.' });
+      if (how === 'finish') announce('Tour finished. You can replay it any time from Take the tour.');
+    }
+    /** After "Enter Mission Control": show the map with Command Base highlighted. */
+    function highlightStart() {
+      Notices.remove('tour');
+      mapState.recommend = 'command-base';
+      if (location.hash !== '#/map') { history.replaceState(null, '', '#/map'); }
+      render({ keepFocus: true });
+      window.scrollTo(0, 0);
+      var target;
+      if (isSmall()) target = $('.route-list a[href="#/dest/command-base"]');
+      else { selectDestination('command-base', { silent: true }); target = $('.map-node[data-dest="command-base"][role="button"]'); }
+      if (target) target.focus({ preventScroll: true });
+      announce('Mission Map. Command Base is highlighted: it is the recommended place to start.');
+    }
+    function escape() {
+      if (!S) return;
+      if (S.mode === 'confirm') { showStep(S.step, 'tour-btn-primary'); return; }
+      if (S.mode === 'resume') { close('later'); return; }
+      S.mode = 'confirm'; clearDemo(); paint(confirmHTML(), 'tour-btn-primary');
+    }
+    if (dlg) {
+      dlg.addEventListener('cancel', function (e) { e.preventDefault(); escape(); });
+      dlg.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); escape(); return; }
+        if (S && S.mode === 'step' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          if (e.key === 'ArrowRight' && S.step < TOTAL - 1) { e.preventDefault(); showStep(S.step + 1, 'tour-btn-primary'); }
+          else if (e.key === 'ArrowLeft' && S.step > 0) { e.preventDefault(); showStep(S.step - 1, S.step - 1 > 0 ? 'tour-btn-back' : 'tour-btn-primary'); }
+        }
+      });
+      // Safety net: if the browser closes the dialog itself, keep the place.
+      dlg.addEventListener('close', function () { if (S && !S.closing) close('leave'); });
+    }
+    return {
+      isOpen: isOpen, open: open, relayout: relayout, shouldAutoLaunch: shouldAutoLaunch, wasInterrupted: wasInterrupted,
+      /** Entry point from "Take the tour": offer to resume an unfinished tour. */
+      launch: function () { var o = ob(); open(o.step !== null && o.step > 0 ? { step: o.step, resume: true } : { step: 0 }); },
+      next: function () { if (S && S.step < TOTAL - 1) showStep(S.step + 1, 'tour-btn-primary'); },
+      back: function () { if (S && S.step > 0) showStep(S.step - 1, S.step - 1 > 0 ? 'tour-btn-back' : 'tour-btn-primary'); },
+      resume: function () { if (S) showStep(S.step, null); },
+      restart: function () { if (S) showStep(0, null); },
+      keep: function () { if (S) showStep(S.step, 'tour-btn-primary'); },
+      escape: escape, close: close
+    };
+  })();
+
   /* ===== ACTIONS (one delegated handler for every data-action) ========== */
   var ACTIONS = {
     'notice-dismiss': function (el) { Notices.remove(el.getAttribute('data-notice')); var h = $('#screen-title'); if (h) h.focus(); },
@@ -3357,6 +3848,18 @@ DA.PIPELINES = [
     'glossary-close': function () { Glossary.close(); },
     'term': function (el) { Popover.open(el); },
     'popover-close': function () { Popover.close(); },
+    'tour-open': function () { Tour.launch(); },
+    'tour-next': function () { Tour.next(); },
+    'tour-back': function () { Tour.back(); },
+    'tour-skip': function () { Tour.close('skip'); },
+    'tour-finish': function () { Tour.close('finish'); },
+    'tour-enter': function () { Tour.close('enter'); },
+    'tour-esc': function () { Tour.escape(); },
+    'tour-keep': function () { Tour.keep(); },
+    'tour-leave': function () { Tour.close('leave'); },
+    'tour-later': function () { Tour.close('later'); },
+    'tour-resume': function () { Tour.resume(); },
+    'tour-restart': function () { Tour.restart(); },
     'briefing-finish': function (el, e) {
       if (e) e.preventDefault();
       Store.update(function (s) { s.briefingSeen = true; s.briefingStep = 0; });
@@ -3441,7 +3944,7 @@ DA.PIPELINES = [
     'sim-comp': function (el) { if (Sim) Sim.setComp(el.getAttribute('data-comp'), el.checked); },
     'progress-reset': function () {
       Dialog.open({ title: 'Reset Academy progress?', danger: true, confirm: 'Reset progress',
-        body: '<p>This clears walkthrough completion, explored destinations, badges, your saved place and all simulation choices in this browser.</p><p>It cannot be undone. The briefing will not be shown again.</p>' }).then(function (ok) {
+        body: '<p>This clears walkthrough completion, explored destinations, badges, your saved place and all simulation choices in this browser.</p><p>It cannot be undone. The briefing and the tour will not be shown again automatically, and you can still take the tour from the header.</p>' }).then(function (ok) {
         if (!ok) return;
         Store.resetProgress();
         mapState.selected = null;
@@ -3476,7 +3979,7 @@ DA.PIPELINES = [
   document.addEventListener('keydown', function (e) {
     var node = e.target.closest && e.target.closest('.map-node[role="button"]');
     if (node && (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar')) { e.preventDefault(); selectDestination(node.getAttribute('data-dest')); return; }
-    if (e.key === 'Escape' && mapState.selected && $('.mission-map') && !Glossary.isOpen()) {
+    if (e.key === 'Escape' && mapState.selected && $('.mission-map') && !Glossary.isOpen() && !Tour.isOpen()) {
       var sel = mapState.selected; mapState.selected = null;
       $all('.map-node[role="button"]').forEach(function (n) { n.classList.remove('is-selected'); n.setAttribute('aria-pressed', 'false'); });
       announce('Selection cleared.');
@@ -3499,17 +4002,30 @@ DA.PIPELINES = [
     });
     var st = Store.get(), h = location.hash;
     var atHome = !h || h === '#' || h === '#/' || h === '#/map';
-    if (!st.briefingSeen && (atHome || h === '#/welcome')) { location.replace('#/briefing'); }
+    // First visit: the onboarding tour opens over the Mission Map. It replaces
+    // the automatic Mission Briefing, which stays available from Command Base.
+    // An interrupted tour is offered for resuming. Deep links are respected.
+    var tourBoot = null;
+    function markWelcomed() { try { window.sessionStorage.setItem('da.welcomed', '1'); } catch (e) { /* ignore */ } }
+    if ((atHome || h === '#/welcome') && Tour.shouldAutoLaunch()) { tourBoot = 'start'; markWelcomed(); if (h !== '#/map') location.replace('#/map'); }
+    else if ((atHome || h === '#/welcome') && Tour.wasInterrupted()) { tourBoot = 'resume'; markWelcomed(); if (h !== '#/map') location.replace('#/map'); }
+    else if (!st.briefingSeen && (atHome || h === '#/welcome')) { location.replace('#/briefing'); }
     else if (st.briefingSeen && atHome) {
       var seen = false;
       try { seen = window.sessionStorage.getItem('da.welcomed') === '1'; window.sessionStorage.setItem('da.welcomed', '1'); } catch (e) { seen = false; }
       if (!seen) location.replace('#/welcome');
     }
+    if (st.onboarding.legacy && !st.onboarding.legacyNoticed && !tourBoot) {
+      Notices.add({ id: 'tour', text: 'New: a short guided tour of the Academy. Select **Take the tour** at the top of the screen whenever you like.' });
+      Store.update(function (s) { s.onboarding.legacyNoticed = true; });
+    }
     window.addEventListener('hashchange', function () {
-      if (parseHash().parts[0] !== 'map') mapState.selected = null;
+      if (parseHash().parts[0] !== 'map') { mapState.selected = null; mapState.recommend = null; }
       render();
     });
     render();
+    if (tourBoot === 'start') Tour.open({ step: 0, auto: true });
+    if (tourBoot === 'resume') Tour.open({ step: Store.get().onboarding.step, resume: true, auto: true });
     onMQ(narrowQ, function () { if ($('#stage-detail')) placeDetail(); });
     onMQ(smallQ, function () { if ($('.mission-map')) render({ keepFocus: true }); });
   }

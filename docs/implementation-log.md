@@ -109,3 +109,21 @@ The reviewer also noted that the PR 6 reviewer guidance wrongly says the UAT Dry
 - Other small fixes: the save notice guard, `resetAt` for a fresh state, non-interactive mobile map nodes, and unused code.
 
 Regression checks for these were added to `tests/functional-flows.js`, which now runs 49 checks and all pass. `tests/smoke-routes.js` passes at all eight widths.
+
+## Enhancement: first-time onboarding tour (3 December 2026)
+
+Branch: `claude/project-thread-br1k9k`. Requested by the project owner after reviewing the complete Academy. Not owner-approved until reviewed.
+
+**What it is.** A six-step modal tour (`DA.TOUR` content; `Tour` module in the application script) shown over the Mission Map: Welcome, Your Mission Map, How the journey fits together, Who does what?, More ways to learn, Ready to begin?. It uses a native modal `<dialog>`, so the rest of the app is inert and hidden from assistive technology while it is open. Steps that explain an interface area spotlight it (the map, the destination list on small screens, the persistent navigation, Command Base) and place the card beside it where it fits, or as a bottom sheet on narrow screens. Step 2 demonstrates selecting a destination on Change Outpost. "Enter Mission Control" closes the tour on the Mission Map with Command Base selected, highlighted and focused.
+
+**How it fits with the approved Mission Briefing.** On a first visit the tour now opens instead of the automatic five-screen Mission Briefing, so a new learner does not get two welcomes in a row. The briefing is unchanged and still reachable from Command Base ("Replay the briefing"), which is where the tour recommends starting. Welcome Back for returning learners is unchanged. This changes the Checkpoint 5 first-visit sequence and needs the owner's confirmation.
+
+**State.** A new `onboarding` object inside the existing versioned record (`deploymentAcademy.state.v2`): `completed`, `skipped`, `step` (saved place when unfinished), `replay`, plus `legacy`/`legacyNoticed` for learners who used the Academy before the tour. It is additive, so the schema version is unchanged and older records load normally. It is kept through an Academy progress reset and never touches destinations, walkthroughs, badges or the progress formula. Storage-blocked browsers see the tour on each visit (nothing can be remembered).
+
+**Behaviour.** First visit at the home address: tour opens. Interrupted (Leave tour, or the page closed mid-tour): next visit offers Resume / Start from the beginning / Not now. Skipped or "Not now": never forced again. Completed: never shown automatically again. Existing learners from before the tour: not interrupted; a one-time notice points to Take the tour. Deep links on a first visit open their screen (as the briefing did). "Take the tour" in the header (and on Command Base) replays it from any screen and returns there afterwards, or offers to resume a saved place.
+
+**Other small changes.** Between 1100 and 1439 px the header's Glossary and Take the tour buttons show as icons with tooltips, so the navigation does not overlap. The Academy reset dialog wording mentions the tour.
+
+**Testing.** New `tests/onboarding-tour.js` (83 checks, all pass); `tests/functional-flows.js` updated for the new first visit (49 checks, all pass); `tests/smoke-routes.js` passes at eight widths. Accessibility tree checked through Chromium's CDP: only the dialog is exposed while the tour is open. Not tested: a real screen reader, Safari and Firefox, and real touch devices.
+
+**Technical review of tour wording.** The Technical Reviewer confirmed that UAT/PROD separation and the descriptions of PR validation, post-merge packaging and the separately started PROD release are accurate against the YAML. Three minor wording corrections were applied: Deployment Control (preparation is part of the run), DECISION / APPROVAL (no approver is named; to confirm with the team) and UAT (a successful run is not testing, acceptance or sign-off).

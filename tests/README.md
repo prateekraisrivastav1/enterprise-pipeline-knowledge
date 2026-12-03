@@ -9,8 +9,16 @@ They need Node.js and Playwright with a Chromium browser available locally.
   route and reports page errors, console errors, any network request and
   horizontal overflow. Set `WIDTHS=320,375,599,768,820,1100,1280,1440` to check
   several widths.
-- `node tests/functional-flows.js` checks the first visit and briefing, all three
+- `node tests/functional-flows.js` checks the first visit (tour, then the replayable briefing), all three
   walkthroughs, progress and badges, all nine simulations (including pause and
   resume), Welcome Back with exact resume, the glossary, the Academy progress
   reset dialog, legacy migration, corrupt and blocked storage, reduced motion and
   the completion summary download.
+- `node tests/onboarding-tour.js` checks the first-time onboarding tour: automatic
+  launch over the Mission Map, all six steps and their spotlights, keyboard
+  (Enter, arrow keys, Escape with confirmation), focus on open and return,
+  leaving and resuming after reload, restart, skip, "Not now", completion with
+  Command Base highlighted, replay from Take the tour without changing Academy
+  progress, progress reset keeping onboarding state, existing learners, deep
+  links, ten viewport sizes (320×640 to 1920×1080), reduced motion and blocked
+  storage. Set `SHOTS=<folder>` to keep a screenshot of every step at every size.
