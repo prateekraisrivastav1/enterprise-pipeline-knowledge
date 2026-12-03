@@ -18,14 +18,21 @@ async function fresh(browser, opts = {}) {
 const hash = p => p.evaluate(() => location.hash);
 const state = p => p.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null'), KEY);
 const nav = async (p, h) => { await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(80); };
+// A first visit now opens the onboarding tour (tests/onboarding-tour.js covers it in depth).
+const skipTour = async p => { if (await p.locator('#tour[open]').count()) { await p.locator('[data-action="tour-skip"]').click(); await p.waitForTimeout(80); } };
 
 (async () => {
   const browser = await chromium.launch();
 
-  console.log('First visit and briefing');
+  console.log('First visit: onboarding tour, then the Mission Briefing (replayable)');
   let { ctx, page } = await fresh(browser);
   await page.goto(FILE); await page.waitForTimeout(150);
-  ok((await hash(page)).startsWith('#/briefing'), 'first visit opens the Mission Briefing');
+  ok((await hash(page)) === '#/map' && await page.locator('#tour[open]').count() === 1, 'first visit opens the onboarding tour over the Mission Map');
+  for (let i = 0; i < 5; i++) { await page.locator('[data-action="tour-next"]').click(); await page.waitForTimeout(40); }
+  await page.locator('[data-action="tour-enter"]').click(); await page.waitForTimeout(100);
+  ok((await hash(page)) === '#/map' && await page.locator('#tour[open]').count() === 0, 'Enter Mission Control closes the tour on the Mission Map');
+  await nav(page, '#/briefing?step=0');
+  ok((await hash(page)).startsWith('#/briefing'), 'the Mission Briefing is still available');
   for (let i = 0; i < 4; i++) { await page.getByRole('link', { name: /^Next/ }).or(page.getByRole('button', { name: /^Next/ })).first().click(); await page.waitForTimeout(60); }
   await page.locator('[data-action="briefing-finish"]').first().click(); await page.waitForTimeout(100);
   ok((await hash(page)) === '#/map', 'Enter Mission Control lands on the Mission Map');
@@ -60,7 +67,7 @@ const nav = async (p, h) => { await p.evaluate(x => { location.hash = x; }, h); 
   const storageDump = await page.evaluate(() => JSON.stringify(localStorage));
   await ctx.close();
   ({ ctx, page } = await fresh(browser));
-  await page.goto(FILE + '#/map'); await page.evaluate(d => { const o = JSON.parse(d); for (const k in o) localStorage.setItem(k, o[k]); }, storageDump);
+  await page.goto(FILE + '#/map'); await page.evaluate(d => { const o = JSON.parse(d); for (const k in o) localStorage.setItem(k, o[k]); sessionStorage.clear(); }, storageDump);
   await page.goto(FILE); await page.waitForTimeout(200);
   ok((await hash(page)) === '#/welcome', 'returning learner sees Welcome Back');
   const resume = page.getByRole('link', { name: /Resume/ }).or(page.getByRole('button', { name: /Resume/ })).first();
@@ -123,7 +130,7 @@ const nav = async (p, h) => { await p.evaluate(x => { location.hash = x; }, h); 
 
   console.log('Regression checks from the reviews');
   ({ ctx, page } = await fresh(browser));
-  await page.goto(FILE + '#/map'); await page.waitForTimeout(100);
+  await page.goto(FILE + '#/map'); await page.waitForTimeout(100); await skipTour(page);
   await nav(page, '#/walk/prod/done');
   s = await state(page);
   ok(!(s && s.scenarios && s.scenarios.prod && s.scenarios.prod.completed), 'opening the done address does not record completion');

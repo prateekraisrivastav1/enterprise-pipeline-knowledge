@@ -18,6 +18,8 @@ const WIDTHS = (process.env.WIDTHS || '1440').split(',').map(Number);
     page.on('request', r => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) problems.push(`[${width}] network ${r.url()}`); });
     await page.goto(FILE);
     await page.waitForTimeout(200);
+    // First visit opens the onboarding tour; skip it so routes are checked unobstructed.
+    if (await page.locator('#tour[open]').count()) await page.locator('[data-action="tour-skip"]').click();
     const routes = await page.evaluate(() => {
       const D = window.DA, r = ['#/briefing', '#/welcome', '#/map', '#/architecture', '#/catalogue', '#/progress', '#/mission', '#/nope'];
       D.DESTINATIONS.forEach(d => r.push('#/dest/' + d.id));
