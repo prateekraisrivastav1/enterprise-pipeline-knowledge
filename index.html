@@ -704,14 +704,64 @@ details.legend > summary .sum-sub { font-weight: var(--fw-regular); color: var(-
 .p-row .nm .sub { display: block; font-weight: var(--fw-regular); color: var(--muted); font-size: var(--fs-support); margin-top: 2px; }
 .p-row .right { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2); }
 .badges { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--s4); }
-.badge { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s3); align-items: start; padding: var(--s5); min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); }
-.badge .medal { width: 36px; height: 36px; }
-.badge > div { min-width: 0; display: grid; gap: var(--s2); }
+.badge { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4); align-items: start; padding: var(--s5); min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); }
+.badge .medal { width: 56px; height: 56px; display: block; }
+.badge > div { min-width: 0; display: grid; gap: var(--s2); align-content: start; }
 .badge .row { margin-top: 0 !important; }
-.badge.earned { border-color: rgba(45,212,191,.6); }
-.badge.earned .medal { color: var(--uat); }
-.badge:not(.earned) .medal { color: var(--muted); opacity: .6; }
+.badge.earned { border-color: color-mix(in srgb, var(--badge-acc, var(--uat)) 55%, transparent); }
+.badge:not(.earned) .medal { opacity: .55; }
 .badge h3 { font-size: var(--fs-body); }
+.badge .badge-meta { font-size: var(--fs-support); color: var(--muted); overflow-wrap: anywhere; }
+.badge .badge-meta .mono, .mono { font-family: var(--mono); font-size: .875em; }
+.badge .badge-meta .mono { white-space: nowrap; }
+.badge .btn-row { margin-top: var(--s1); }
+.chip.st-claimed { color: var(--text-strong); border-color: var(--badge-acc, var(--accent)); }
+.badge-all { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-top: var(--s4); }
+
+/* ----- Badge claim dialog (personalised downloadable badges) ----- */
+dialog.badge-dialog { border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); color: var(--text); padding: 0; width: min(96vw, 1080px); max-width: none; max-height: min(94vh, 940px); box-shadow: 0 20px 60px rgba(0,0,0,.55); overflow: hidden; }
+dialog.badge-dialog::backdrop { background: rgba(11,18,32,.8); }
+dialog.badge-dialog.fallback-open { display: block; position: fixed; inset: 0; margin: auto; z-index: 60; }
+.bdg-inner { max-height: inherit; overflow-y: auto; padding: var(--s5) var(--s6) var(--s5); display: grid; gap: var(--s4); }
+.bdg-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); border-bottom: 1px solid var(--line-soft); padding-bottom: var(--s4); }
+.bdg-kicker { color: var(--bdg-acc, var(--accent)); }
+.bdg-head h2 { font-size: 1.5rem; margin-top: 2px; }
+.bdg-x { flex: none; }
+.bdg-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-areas: "form preview" "actions preview"; column-gap: var(--s6); row-gap: var(--s4); align-items: start; }
+.bdg-form { grid-area: form; display: grid; gap: var(--s4); }
+.bdg-form .field input[type=text] { max-width: none; font-size: 1.0625rem; }
+.bdg-form .field input[aria-invalid="true"] { border-color: var(--fail); }
+.bdg-form .req { font-weight: 400; color: var(--muted); }
+.field-error { display: flex; gap: var(--s2); align-items: center; color: var(--fail); font-size: var(--fs-support); font-weight: 600; }
+.field-error[hidden] { display: none; }
+.link-btn { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
+.bdg-preview { grid-area: preview; display: grid; gap: var(--s2); position: sticky; top: 0; }
+.bdg-frame { border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; background: var(--bg); }
+.bdg-frame iframe { display: block; width: 100%; aspect-ratio: 297 / 210; border: 0; background: var(--bg); }
+.bdg-frame.multi iframe { aspect-ratio: 297 / 225; }
+.bdg-actions { grid-area: actions; display: grid; gap: var(--s3); }
+.bdg-facts { display: grid; grid-template-columns: 1fr; gap: 0; margin: 0; border: 1px solid var(--line-soft); border-radius: var(--radius-m); background: var(--surface-sunken); }
+.bdg-facts > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s4); }
+.bdg-facts > div + div { border-top: 1px solid var(--line-soft); }
+.bdg-facts dt { color: var(--muted); font-size: var(--fs-support); }
+.bdg-facts dd { margin: 0; color: var(--text-strong); font-weight: 600; font-size: var(--fs-support); text-align: right; overflow-wrap: anywhere; }
+.bdg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.bdg-list li { display: grid; grid-template-columns: auto 1fr; gap: var(--s3); align-items: center; }
+.bdg-list li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.bdg-mini { width: 36px; height: 36px; }
+.bdg-status { min-height: 1.5em; font-size: var(--fs-support); color: var(--text-strong); font-weight: 600; }
+.bdg-foot { display: grid; grid-template-columns: auto 1fr; gap: var(--s2); align-items: start; border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
+@media (max-width: 860px) {
+  .bdg-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "form" "preview" "actions"; }
+  .bdg-preview { position: static; }
+}
+@media (max-width: 599px) {
+  dialog.badge-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; margin: 0; }
+  .bdg-inner { height: 100%; max-height: 100%; padding: var(--s4); }
+  .bdg-head h2 { font-size: 1.25rem; }
+  .bdg-x span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .bdg-actions .btn-row .btn { flex: 1 1 100%; justify-content: center; }
+}
 .danger-zone { border: 1px solid rgba(248,113,113,.5); }
 .summary-preview { background: var(--surface-sunken); border: 1px solid var(--line-soft); border-radius: var(--radius-m); padding: var(--s5); font-size: .9375rem; }
 .field { display: grid; gap: var(--s1); }
@@ -909,7 +959,7 @@ dialog.tour.fallback-open { display: block; z-index: 70; }
 
 /* ===== 18. PRINT ======================================================== */
 @media print {
-  dialog.tour, .app-top, .notices, .app-footer, .skip-link, .lesson-actions, .walk-controls, .sim-controls { display: none !important; }
+  dialog.tour, dialog.badge-dialog, #badge-print-frame, .app-top, .notices, .app-footer, .skip-link, .lesson-actions, .walk-controls, .sim-controls { display: none !important; }
   body { background: #fff; color: #000; }
 }
 </style>
@@ -969,6 +1019,11 @@ dialog.tour.fallback-open { display: block; z-index: 70; }
   </form>
 </dialog>
 
+<!-- Personalised badge claim dialog (filled by BadgeDialog in the script). -->
+<dialog class="badge-dialog" id="badge-dialog" aria-labelledby="bdg-title" aria-describedby="bdg-desc">
+  <div class="bdg-inner" id="bdg-inner"></div>
+</dialog>
+
 <!-- First-time onboarding tour: a full-viewport modal layer. The shade or the
      spotlight dims the app; the card holds the step. Filled by Tour (script). -->
 <dialog class="tour" id="tour" aria-labelledby="tour-title" aria-describedby="tour-desc">
@@ -1020,7 +1075,10 @@ DA.CONFIG = {
   // explored or completed. Always shown as provisional in the UI.
   graduateProvisional: true,
   // Pipeline Catalogue simulation pace (ms per stage).
-  simStageMs: 3200
+  simStageMs: 3200,
+  // Shown on downloadable badges so collected badges can be matched to the
+  // Academy release that issued them. Update when a new version is shared.
+  academyVersion: '2026.12'
 };
 
 /* ----- The fictional story (CLAUDE.md §7.2) ----------------------------- */
@@ -1698,11 +1756,23 @@ DA.SCENARIOS = [
 ];
 
 /* ----- Badges (CLAUDE.md §9) ------------------------------------------- */
+// Eligibility rules live in Progress.badgeEarned (unchanged). The fields
+// code, file, type, accent, emblem and achievement are used only by the
+// downloadable personalised badge (see BADGE CLAIMS in the application).
 DA.BADGES = [
-  { id: 'package', name: 'Package Explorer', rule: 'Complete the From Change to Package walkthrough.' },
-  { id: 'uat', name: 'UAT Explorer', rule: 'Complete the Deploying to UAT walkthrough.' },
-  { id: 'prod', name: 'Production Journey Completed', rule: 'Complete the Releasing to PROD walkthrough.' },
-  { id: 'graduate', name: 'Deployment Academy Graduate', rule: 'Complete all three guided walkthroughs and the required learning journey.', provisional: 'Provisional rule until the project owner confirms the "required learning journey": all three walkthroughs, plus every counted destination explored or completed.' }
+  { id: 'package', name: 'Package Explorer', rule: 'Complete the From Change to Package walkthrough.',
+    code: 'PKG', file: 'Package_Explorer', type: 'Walkthrough badge: From Change to Package', accent: '#38BDF8', emblem: 'box',
+    achievement: 'Followed a fictional change from pull request validation through merge, post-merge packaging and storage of its bundle in Cloudsmith, and learned why PR validation and packaging are separate from deployment.' },
+  { id: 'uat', name: 'UAT Explorer', rule: 'Complete the Deploying to UAT walkthrough.',
+    code: 'UAT', file: 'UAT_Explorer', type: 'Walkthrough badge: Deploying to UAT', accent: '#2DD4BF', emblem: 'shield',
+    achievement: 'Completed the Deploying to UAT guided walkthrough: deployment inputs, package preparation, the SYST approval gate and component deployment, and why a successful pipeline run is not UAT testing or acceptance.' },
+  { id: 'prod', name: 'Production Journey Completed', rule: 'Complete the Releasing to PROD walkthrough.',
+    code: 'PROD', file: 'Production_Journey_Completed', type: 'Walkthrough badge: Releasing to PROD', accent: '#A78BFA', emblem: 'flag',
+    achievement: 'Completed the Releasing to PROD guided walkthrough: a separately started release, its inputs, the dry-run option and its limits, the PROD approval gate and component deployment.' },
+  { id: 'graduate', name: 'Deployment Academy Graduate', rule: 'Complete all three guided walkthroughs and the required learning journey.', provisional: 'Provisional rule until the project owner confirms the "required learning journey": all three walkthroughs, plus every counted destination explored or completed.',
+    code: 'GRAD', file: 'Graduate', type: 'Academy completion badge', accent: '#FBBF24', emblem: 'cap',
+    achievement: 'Completed all three guided walkthroughs and explored the Academy destinations, following one change from pull request to package and through the separate UAT and PROD deployment journeys.',
+    fine: 'The Graduate criteria are provisional until confirmed by the Academy owner.' }
 ];
 
 /* ----- Technology workspaces (CP3 §7) ---------------------------------- */
@@ -1992,6 +2062,12 @@ DA.PIPELINES = [
     window.setTimeout(function () { el.textContent = msg; }, 40);
   }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  /** A learner-entered name, made safe to store and show: no control or
+   *  text-direction characters, single spaces, at most 80 characters. */
+  function cleanName(x) {
+    if (typeof x !== 'string') return '';
+    return x.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
   function byId(list) { var m = {}; list.forEach(function (x) { m[x.id] = x; }); return m; }
   var DEST = byId(DA.DESTINATIONS);
   var SCEN = byId(DA.SCENARIOS);
@@ -2104,6 +2180,10 @@ DA.PIPELINES = [
         workspaces: blankWorkspaces(),
         deploy: blankDeploy(),
         sims: {},
+        // Personalised badge claims (badge id → record) and the learner's
+        // optional saved name. Local only; never sent anywhere.
+        badges: {},
+        learnerName: '', learnerNameAt: 0,
         updatedAt: null
       };
     }
@@ -2161,8 +2241,31 @@ DA.PIPELINES = [
           if (PIPE[id] && r && typeof r === 'object') s.sims[id] = { comps: r.comps && typeof r.comps === 'object' ? r.comps : null, status: ['idle', 'paused', 'done'].indexOf(r.status) >= 0 ? r.status : 'idle', index: parseInt(r.index, 10) || 0 };
         });
       }
+      s.badges = normBadges(raw.badges);
+      s.learnerName = cleanName(raw.learnerName);
+      s.learnerNameAt = typeof raw.learnerNameAt === 'number' ? raw.learnerNameAt : 0;
       s.updatedAt = raw.updatedAt || null;
       return s;
+    }
+    /** Badge claim records: only known badges and well-formed fields survive. */
+    function normBadges(b) {
+      var out = {};
+      if (!b || typeof b !== 'object') return out;
+      DA.BADGES.forEach(function (d) {
+        var r = b[d.id];
+        if (!r || typeof r !== 'object' || !isStr(r.ref) || !/^DA-[A-Z]{2,5}-\d{8}-[A-Z0-9]{6}$/.test(r.ref)) return;
+        out[d.id] = {
+          ref: r.ref,
+          createdAt: isStr(r.createdAt) ? r.createdAt : null,
+          earnedAt: isStr(r.earnedAt) && !isNaN(Date.parse(r.earnedAt)) ? r.earnedAt : null,
+          claimedAt: isStr(r.claimedAt) && !isNaN(Date.parse(r.claimedAt)) ? r.claimedAt : null,
+          lastAt: isStr(r.lastAt) ? r.lastAt : null,
+          lastFormat: r.lastFormat === 'html' || r.lastFormat === 'pdf' ? r.lastFormat : null,
+          downloads: Math.max(0, parseInt(r.downloads, 10) || 0),
+          name: cleanName(r.name)
+        };
+      });
+      return out;
     }
 
     /** Checkpoint 2 prototype key: { dest: {id: {visited, completed}}, current }. */
@@ -2236,6 +2339,17 @@ DA.PIPELINES = [
           state.scenarios[id].completedAt = other.scenarios[id].completedAt;
         }
       });
+      // Badge claims: the first reference created wins, so every tab and
+      // every re-download shows the same reference; a claim is never lost.
+      Object.keys(other.badges || {}).forEach(function (id) {
+        var mine = state.badges[id], theirs = other.badges[id];
+        if (!mine) { state.badges[id] = theirs; return; }
+        if (mine.ref !== theirs.ref && (theirs.createdAt || '') < (mine.createdAt || '')) { var keep = mine; mine = state.badges[id] = clone(theirs); mine.claimedAt = mine.claimedAt || keep.claimedAt; mine.name = keep.name || mine.name; }
+        if (theirs.claimedAt && (!mine.claimedAt || theirs.claimedAt < mine.claimedAt)) mine.claimedAt = theirs.claimedAt;
+        mine.downloads = Math.max(mine.downloads || 0, theirs.downloads || 0);
+      });
+      // Saved name: the latest explicit change wins (including "forget").
+      if ((other.learnerNameAt || 0) > (state.learnerNameAt || 0)) { state.learnerName = other.learnerName; state.learnerNameAt = other.learnerNameAt; }
     }
 
     var listeners = [];
@@ -3262,7 +3376,7 @@ DA.PIPELINES = [
     }
     if (stepArg === 'done') {
       var html2 = '<section class="screen" aria-labelledby="screen-title">' + crumb +
-        '<div class="success-banner" role="status">' + icon('stDone') + '<div><p class="micro muted">Walkthrough complete · simulated</p><h1 id="screen-title" tabindex="-1">' + esc(sc.title) + ': complete</h1><p>The fictional change went through every step successfully. ' + (id === 'uat' ? 'Remember: a successful UAT run is not UAT acceptance.' : id === 'prod' ? 'Remember: a successful release run is not business acceptance or operational sign-off.' : 'Nothing has been deployed yet.') + '</p>' + (Progress.badgeEarned(sc.badge) ? '<p class="row" style="margin-top:8px">' + icon('medal') + '<strong>Badge: ' + esc(DA.BADGES.filter(function (b) { return b.id === sc.badge; })[0].name) + '</strong></p>' : '') + '</div></div>' +
+        '<div class="success-banner" role="status">' + icon('stDone') + '<div><p class="micro muted">Walkthrough complete · simulated</p><h1 id="screen-title" tabindex="-1">' + esc(sc.title) + ': complete</h1><p>The fictional change went through every step successfully. ' + (id === 'uat' ? 'Remember: a successful UAT run is not UAT acceptance.' : id === 'prod' ? 'Remember: a successful release run is not business acceptance or operational sign-off.' : 'Nothing has been deployed yet.') + '</p>' + (Progress.badgeEarned(sc.badge) ? '<p class="row" style="margin-top:8px">' + icon('medal') + '<strong>Badge earned: ' + esc(DA.BADGES.filter(function (b) { return b.id === sc.badge; })[0].name) + '</strong><button type="button" class="btn btn-quiet" data-action="badge-claim" data-badge="' + sc.badge + '" aria-haspopup="dialog">' + icon('download') + (Badges.status(sc.badge) === 'claimed' ? 'Download again' : 'Claim / Download badge') + '</button></p>' : '') + '</div></div>' +
         '<div class="frame" style="margin-top:24px"><div class="frame-visual"><div class="visual-card"><h2 class="section-title">Steps you followed</h2><ol class="recap-list">' + sc.steps.map(function (x) { return '<li><span>' + esc(x.title) + ' <span class="small muted">· ' + x.acts.map(function (a) { return DA.ACTIVITIES[a].label; }).join(', ') + '</span></span></li>'; }).join('') + '</ol></div></div>' +
         '<aside class="frame-panel"><div class="panel-card"><h2>Takeaways</h2>' + bullets(sc.takeaways) + '</div>' +
         '<div class="panel-card"><h2>What next?</h2><div class="btn-row"><a class="btn btn-primary" href="#/mission">Your Deployment Mission</a><a class="btn" href="' + destHref(sc.dest) + '">' + esc(DEST[sc.dest].name) + '</a><a class="btn btn-quiet" href="#/progress">My Progress</a></div>' +
@@ -3533,9 +3647,16 @@ DA.PIPELINES = [
   }
 
   /* ===== MY PROGRESS (CP5 §9–10) ======================================== */
+  /** A badge card: status (locked, earned, claimed) and, once earned, the
+   *  claim or download-again action. Unearned badges have no claim action. */
   function badgeHTML(b) {
-    var earned = Progress.badgeEarned(b.id);
-    return '<div class="badge' + (earned ? ' earned' : '') + '">' + icon('medal', 'medal') + '<div><h3>' + esc(b.name) + '</h3><p class="small">' + esc(b.rule) + '</p><p class="row" style="margin-top:4px">' + (earned ? '<span class="chip st-completed">' + icon('stDone') + 'Earned</span>' : '<span class="chip st-none">' + icon('stNot') + 'Not yet earned</span>') + (b.provisional ? '<span class="chip provisional">Criteria to be confirmed</span>' : '') + '</p>' + (b.provisional ? '<p class="small muted" style="margin-top:4px">' + esc(b.provisional) + '</p>' : '') + '</div></div>';
+    var st = Badges.status(b.id), earned = st !== 'locked', r = Badges.record(b.id);
+    var chips = earned
+      ? '<span class="chip st-completed">' + icon('stDone') + 'Earned</span>' + (st === 'claimed' ? '<span class="chip st-claimed">' + icon('download') + 'Claimed</span>' : '')
+      : '<span class="chip st-none">' + icon('stNot') + 'Locked · not yet earned</span>';
+    var meta = earned ? '<p class="badge-meta">Earned ' + esc(Badges.longDate(Badges.earnedAt(b.id))) + (st === 'claimed' ? ' · Reference <span class="mono">' + esc(r.ref) + '</span>' : '') + '</p>' : '';
+    var action = earned ? '<div class="btn-row"><button type="button" class="btn ' + (st === 'claimed' ? 'btn-quiet' : 'btn-primary') + '" data-action="badge-claim" data-badge="' + b.id + '" aria-haspopup="dialog">' + icon('download') + (st === 'claimed' ? 'Download again' : 'Claim / Download badge') + '<span class="sr-only">: ' + esc(b.name) + '</span></button></div>' : '';
+    return '<div class="badge' + (earned ? ' earned' : '') + '" style="--badge-acc:' + b.accent + '">' + Badges.emblemSVG(b, { cls: 'medal', muted: !earned }) + '<div><h3>' + esc(b.name) + '</h3><p class="small">' + esc(b.rule) + '</p><p class="row" style="margin-top:4px">' + chips + (b.provisional ? '<span class="chip provisional">Criteria to be confirmed</span>' : '') + '</p>' + meta + (b.provisional ? '<p class="small muted" style="margin-top:4px">' + esc(b.provisional) + '</p>' : '') + action + '</div></div>';
   }
   VIEWS.progress = function () {
     var c = Progress.counts();
@@ -3558,10 +3679,10 @@ DA.PIPELINES = [
           var d = DEST[id], st = Progress.destStatus(id);
           return '<li><div class="p-row" style="--row-accent:' + accentVar(d) + '">' + icon(d.glyph, 'icon glyph') + '<span class="nm">' + esc(d.name) + '<span class="sub">' + (d.adv ? 'Advanced · off the normal route' : (id === 'uat' || id === 'prod') ? 'Step 6 · separate pipeline' : 'Step ' + d.num) + (CFG.countedDestinations.indexOf(id) < 0 ? ' · not counted' : '') + '</span></span><span class="right">' + statusChip(st) + '<a class="btn btn-quiet" href="' + destHref(id) + '">Open<span class="sr-only"> ' + esc(d.name) + '</span></a></span></div></li>';
         }).join('') + '</ul></section>' +
-        '<section aria-labelledby="bd-title"><h2 id="bd-title" style="margin-bottom:12px">Badges</h2><div class="badges">' + DA.BADGES.map(badgeHTML).join('') + '</div><p class="small muted" style="margin-top:8px">Badges recognise learning activity only. No points, scores or leaderboards.</p></section>' +
+        '<section aria-labelledby="bd-title"><h2 id="bd-title" style="margin-bottom:12px">Badges</h2><div class="badges">' + DA.BADGES.map(badgeHTML).join('') + '</div><p class="small muted" style="margin-top:8px">Badges recognise learning activity only. No points, scores or leaderboards. Once a badge is earned you can claim a personalised copy to keep: it is created in this browser, and nothing is sent anywhere.</p></section>' +
         moreDetails('Decisions still open with the project owner', '<p class="small">These are shown with provisional rules until confirmed.</p>' + bullets(DA.OUTSTANDING.map(function (o) { return o.text; }))) +
         '<section class="card stack" aria-labelledby="sim-reset-title"><h2 id="sim-reset-title">Simulations</h2><p class="small">Put every workspace and the Deployment Control settings back to the example defaults. Your Academy progress is kept.</p><div class="btn-row"><button type="button" class="btn btn-quiet" data-action="ws-reset-all">' + icon('reset') + 'Reset all simulations</button></div></section>' +
-        '<section class="card stack danger-zone" aria-labelledby="rst-title"><h2 id="rst-title">Reset Academy progress</h2><p class="small">Clears walkthrough completion, explored destinations, badges, saved positions and simulation choices in this browser. It cannot be undone.</p><div class="btn-row"><button type="button" class="btn btn-danger-outline" data-action="progress-reset">' + icon('reset') + 'Reset Academy progress…</button></div></section>' +
+        '<section class="card stack danger-zone" aria-labelledby="rst-title"><h2 id="rst-title">Reset Academy progress</h2><p class="small">Clears walkthrough completion, explored destinations, badges and badge claims, your saved name, saved positions and simulation choices in this browser. It cannot be undone.</p><div class="btn-row"><button type="button" class="btn btn-danger-outline" data-action="progress-reset">' + icon('reset') + 'Reset Academy progress…</button></div></section>' +
       '</div></section>';
     return { title: 'My Progress', nav: 'progress', html: html };
   };
@@ -3584,7 +3705,9 @@ DA.PIPELINES = [
         '<div class="visual-card stack"><h2 class="section-title">' + icon('progress') + 'Your learning activity</h2><p><strong>' + c.pct + '%</strong> overall · ' + c.sDone + ' of 3 walkthroughs · ' + c.dDone + ' of ' + c.dTotal + ' destinations</p>' +
           '<h3>Walkthroughs</h3><ul class="p-list">' + DA.SCENARIOS.map(function (sc) { return '<li class="row">' + statusChip(Progress.scenarioStatus(sc.id)) + esc(sc.title) + '</li>'; }).join('') + '</ul>' +
           '<h3>Destinations</h3><ul class="p-list">' + CFG.countedDestinations.map(function (id) { return '<li class="row">' + statusChip(Progress.destStatus(id)) + esc(DEST[id].name) + '</li>'; }).join('') + '</ul>' +
-          '<h3>Badges</h3><div class="badges">' + DA.BADGES.map(badgeHTML).join('') + '</div></div>' +
+          '<h3>Badges</h3><div class="badges">' + DA.BADGES.map(badgeHTML).join('') + '</div>' +
+          (Badges.earnedIds().length > 1 ? '<div class="badge-all"><button type="button" class="btn" data-action="badge-all" aria-haspopup="dialog">' + icon('download') + 'Download all earned badges</button><span class="small muted">One file, one badge per page. The individual downloads above still work.</span></div>' : '') +
+          (Badges.earnedIds().length ? '' : '<p class="small muted">Complete a guided walkthrough to earn your first badge. You can then claim a personalised copy here or in My Progress.</p>') + '</div>' +
         '<div class="visual-card stack"><h2 class="section-title">' + icon('map') + 'The journey you followed</h2><ol class="recap-list">' + JOURNEY.map(function (j) { return '<li><span>' + esc(j) + '</span></li>'; }).join('') + '</ol></div>' +
       '</div><aside class="frame-panel"><div class="panel-card"><h2>Download a completion summary</h2><p class="small">A small HTML file you can keep or print. It contains no personal information unless you add your name below.</p>' +
         '<div class="field"><label for="sum-name">Name on summary (optional)</label><input type="text" id="sum-name" maxlength="80" autocomplete="off"><span class="small muted">Not saved anywhere. Used only in the downloaded file.</span></div>' +
@@ -3623,6 +3746,390 @@ DA.PIPELINES = [
       Notices.add({ id: 'dl-failed', kind: 'warn', text: 'The download could not start in this browser. Use Print instead and choose "Save as PDF".' });
     }
   }
+
+
+  /* ===== BADGE CLAIMS: personalised downloadable badges ================== */
+  // A learner who has EARNED a badge (Progress.badgeEarned, unchanged) can
+  // claim it: enter a name, preview the badge and download it as a
+  // self-contained HTML file or print it to PDF with the browser's own print
+  // dialog. Everything happens in this browser. Names and claims are kept
+  // only in browser-local storage (Store: badges, learnerName) and are never
+  // sent anywhere. The badge reference is created once per earned badge and
+  // reused for every later download. It is generated locally and is not
+  // verified by any central authority.
+  var BADGE = byId(DA.BADGES);
+  var Badges = (function () {
+    var REF_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
+    function randomCode(n) {
+      var out = '', bytes = null;
+      try { bytes = new Uint8Array(n); window.crypto.getRandomValues(bytes); } catch (e) { bytes = null; }
+      for (var i = 0; i < n; i++) out += REF_CHARS.charAt((bytes ? bytes[i] : Math.floor(Math.random() * 256)) % REF_CHARS.length);
+      return out;
+    }
+    function ymd(iso) { var d = new Date(iso); return d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2); }
+    function longDate(iso) {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      try { return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return d.toDateString(); }
+    }
+    function validIso(x) { return typeof x === 'string' && !isNaN(Date.parse(x)) ? x : null; }
+    /** When the badge was earned, from the learner's own saved progress. */
+    function derivedEarnedAt(id) {
+      var st = Store.get();
+      if (id !== 'graduate') return validIso(st.scenarios[id] && st.scenarios[id].completedAt);
+      // Graduate: the moment the last requirement was met.
+      var t = 0;
+      DA.SCENARIOS.forEach(function (sc) { var x = Date.parse(st.scenarios[sc.id].completedAt || ''); if (!isNaN(x)) t = Math.max(t, x); });
+      CFG.countedDestinations.forEach(function (d) {
+        var sc = Progress.linkedScenario(d);
+        if (CFG.scenarioCompletesDestination && sc && Progress.scenarioDone(sc)) return;
+        var r = st.dest[d]; if (r && r.explored && r.at) t = Math.max(t, r.at);
+      });
+      return t ? new Date(t).toISOString() : null;
+    }
+    function record(id) { return Store.get().badges[id] || null; }
+    function earnedAt(id) { var r = record(id); return (r && r.earnedAt) || derivedEarnedAt(id) || new Date().toISOString(); }
+    /** Create the stable reference the first time an earned badge is opened. */
+    function ensure(id) {
+      if (!Progress.badgeEarned(id)) return null;
+      var r = record(id);
+      if (r) return r;
+      Store.update(function (s) {
+        var when = derivedEarnedAt(id) || new Date().toISOString();
+        s.badges[id] = { ref: 'DA-' + BADGE[id].code + '-' + ymd(when) + '-' + randomCode(6), createdAt: new Date().toISOString(), earnedAt: when, claimedAt: null, lastAt: null, lastFormat: null, downloads: 0, name: '' };
+      });
+      return record(id);
+    }
+    function status(id) {
+      if (!Progress.badgeEarned(id)) return 'locked';
+      var r = record(id);
+      return r && r.claimedAt ? 'claimed' : 'earned';
+    }
+    function earnedIds() { return DA.BADGES.filter(function (b) { return Progress.badgeEarned(b.id); }).map(function (b) { return b.id; }); }
+
+    /** Letters, digits, apostrophes and hyphens only; everything else becomes "_". */
+    function fileSafe(name) {
+      var s = cleanName(name);
+      try { s = s.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}'\-]+/gu, '_'); }
+      catch (e) { s = s.replace(/[^A-Za-z0-9'\-]+/g, '_'); }
+      s = s.replace(/_+/g, '_').replace(/^[_'\-]+|[_'\-]+$/g, '').slice(0, 60);
+      return s || 'Learner';
+    }
+    function fileName(ids, name) {
+      return 'Deployment_Academy_' + (ids.length === 1 ? BADGE[ids[0]].file : 'Badges') + '_' + fileSafe(name) + '.html';
+    }
+
+    /* ----- Badge artwork (inline SVG, no external assets) ----- */
+    var GLYPH = {
+      box: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5L12 12l9-4.5M12 12v9"/>',
+      shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+      flag: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/><path d="M14 17l2 2 4-4"/>',
+      cap: '<path d="M2 9.5L12 5l10 4.5L12 14z"/><path d="M6 11.5v4.5c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5"/><path d="M22 9.5V15"/>'
+    };
+    function emblemSVG(b, opts) {
+      opts = opts || {};
+      var a = opts.muted ? '#94A3B8' : b.accent, ticks = '';
+      for (var i = 0; i < 36; i++) {
+        var ang = i * 10 * Math.PI / 180, r1 = 55, r2 = i % 3 === 0 ? 50.5 : 52.5;
+        ticks += '<path d="M' + (60 + r1 * Math.cos(ang)).toFixed(2) + ' ' + (60 + r1 * Math.sin(ang)).toFixed(2) + 'L' + (60 + r2 * Math.cos(ang)).toFixed(2) + ' ' + (60 + r2 * Math.sin(ang)).toFixed(2) + '"/>';
+      }
+      return '<svg viewBox="0 0 120 120" ' + (opts.cls ? 'class="' + opts.cls + '" ' : '') + 'aria-hidden="true" focusable="false">' +
+        '<circle cx="60" cy="60" r="58" fill="#0B1220" stroke="' + a + '" stroke-opacity=".35" stroke-width="1"/>' +
+        '<g stroke="' + a + '" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round">' + ticks + '</g>' +
+        '<path d="M60 14l39.8 23v46L60 106 20.2 83V37z" fill="#151F32" stroke="' + a + '" stroke-width="2.2" stroke-linejoin="round"/>' +
+        '<path d="M60 22l32.9 19v38L60 98 27.1 79V41z" fill="none" stroke="' + a + '" stroke-opacity=".35" stroke-width="1"/>' +
+        '<g transform="translate(36 36) scale(2)" fill="none" stroke="' + a + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + GLYPH[b.emblem] + '</g></svg>';
+    }
+    function brandSVG() {
+      return '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="13" fill="none" stroke="#38BDF8" stroke-width="2"/><circle cx="16" cy="16" r="6" fill="none" stroke="#A78BFA" stroke-width="2"/><path d="M16 3v6M16 23v6M3 16h6M23 16h6" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round"/></svg>';
+    }
+    function bgSVG(acc) {
+      // Subtle Mission Control grid, orbit arcs and a soft glow.
+      return '<svg class="bg" viewBox="0 0 297 210" preserveAspectRatio="none" aria-hidden="true" focusable="false">' +
+        '<defs><pattern id="g" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M9 0H0V9" fill="none" stroke="#38BDF8" stroke-opacity=".05" stroke-width=".25"/></pattern>' +
+        '<radialGradient id="glow" cx="50%" cy="38%" r="55%"><stop offset="0" stop-color="' + acc + '" stop-opacity=".16"/><stop offset="1" stop-color="' + acc + '" stop-opacity="0"/></radialGradient></defs>' +
+        '<rect width="297" height="210" fill="#0B1220"/><rect width="297" height="210" fill="url(#g)"/><rect width="297" height="210" fill="url(#glow)"/>' +
+        '<g fill="none" stroke="' + acc + '" stroke-opacity=".12" stroke-width=".35"><ellipse cx="148.5" cy="80" rx="118" ry="58"/><ellipse cx="148.5" cy="80" rx="150" ry="78" stroke-dasharray="1.5 2.5"/></g></svg>';
+    }
+
+    /* ----- Certificate document ----- */
+    var CERT_CSS =
+      '@page{size:A4 landscape;margin:0}' +
+      '*{box-sizing:border-box;margin:0;padding:0}' +
+      'html{background:#060B16;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#E2E8F0;background:#060B16;padding:24px 16px 40px;display:flex;flex-direction:column;align-items:center;gap:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'body.preview{padding:0;gap:16px;background:#0B1220}' +
+      'main{width:100%;display:flex;flex-direction:column;align-items:center;gap:24px}' +
+      '.preview main{gap:16px}' +
+      '.toolbar{width:100%;max-width:1123px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;color:#94A3B8;font-size:14px;line-height:1.5}' +
+      '.toolbar button{font:inherit;font-weight:600;color:#0B1220;background:#38BDF8;border:0;border-radius:10px;min-height:44px;padding:0 20px;cursor:pointer}' +
+      '.toolbar button:focus-visible{outline:3px solid #F8FAFC;outline-offset:3px}' +
+      '.sheet{position:relative;width:100%;max-width:1123px;aspect-ratio:297/210;container-type:inline-size;border-radius:12px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.55);background:#0B1220;flex:none}' +
+      '.preview .sheet{border-radius:0;box-shadow:none;max-width:none}' +
+      '.bg{position:absolute;inset:0;width:100%;height:100%}' +
+      '.frame{position:absolute;inset:2.4cqw;border:1px solid color-mix(in srgb,var(--acc) 45%,transparent);border-radius:.6cqw}' +
+      '.frame::after{content:"";position:absolute;inset:.55cqw;border:1px solid rgba(148,163,184,.16);border-radius:.3cqw}' +
+      '.cn{position:absolute;width:2.6cqw;height:2.6cqw;border-color:var(--acc);border-style:solid;border-width:0}' +
+      '.cn.tl{top:1.7cqw;left:1.7cqw;border-top-width:.28cqw;border-left-width:.28cqw}.cn.tr{top:1.7cqw;right:1.7cqw;border-top-width:.28cqw;border-right-width:.28cqw}' +
+      '.cn.bl{bottom:1.7cqw;left:1.7cqw;border-bottom-width:.28cqw;border-left-width:.28cqw}.cn.br{bottom:1.7cqw;right:1.7cqw;border-bottom-width:.28cqw;border-right-width:.28cqw}' +
+      '.cert{position:absolute;inset:4.4cqw 5.6cqw 3.6cqw;display:flex;flex-direction:column;align-items:center;text-align:center}' +
+      '.top{width:100%;display:flex;justify-content:space-between;align-items:center;gap:2cqw}' +
+      '.brand{display:flex;align-items:center;gap:1cqw;font-weight:700;letter-spacing:.32em;font-size:1.25cqw;color:#F8FAFC}' +
+      '.brand svg{width:2.6cqw;height:2.6cqw}' +
+      '.kind{font-size:1.05cqw;letter-spacing:.24em;text-transform:uppercase;color:var(--acc);font-weight:600}' +
+      '.emblem{width:12cqw;height:12cqw;margin-top:auto}' +
+      '.emblem svg{width:100%;height:100%;display:block}' +
+      '.eyebrow{margin-top:1.6cqw;font-size:1.25cqw;letter-spacing:.22em;text-transform:uppercase;color:#94A3B8}' +
+      '.name{margin-top:.9cqw;font-weight:650;color:#F8FAFC;line-height:1.12;letter-spacing:-.01em;max-width:80cqw;overflow-wrap:anywhere;font-size:var(--name-size,4.6cqw)}' +
+      '.name.placeholder{color:#475569;font-style:italic;font-weight:500}' +
+      '.rule{width:22cqw;height:1px;margin-top:1.3cqw;background:linear-gradient(90deg,transparent,var(--acc),transparent)}' +
+      '.lead{margin-top:1.3cqw;font-size:1.3cqw;color:#CBD5E1}' +
+      '.title{margin-top:.5cqw;font-size:3cqw;line-height:1.15;font-weight:700;color:var(--acc);letter-spacing:.01em}' +
+      '.desc{margin-top:1.1cqw;max-width:66cqw;font-size:1.35cqw;line-height:1.55;color:#CBD5E1}' +
+      '.meta{margin-top:auto;width:100%;display:grid;grid-template-columns:1fr 1.35fr 1.5fr .9fr;border:1px solid rgba(148,163,184,.22);border-radius:.6cqw;background:rgba(21,31,50,.82)}' +
+      '.meta div{padding:.95cqw 1.3cqw;text-align:left;min-width:0}' +
+      '.meta div+div{border-left:1px solid rgba(148,163,184,.22)}' +
+      '.meta dt{font-size:.82cqw;letter-spacing:.16em;text-transform:uppercase;color:#94A3B8;font-weight:600}' +
+      '.meta dd{margin-top:.3cqw;font-size:1.2cqw;color:#F8FAFC;font-weight:600;overflow-wrap:anywhere}' +
+      '.meta dd.mono{font-family:ui-monospace,"Cascadia Code","SFMono-Regular",Consolas,"Liberation Mono",monospace;letter-spacing:.02em}' +
+      '.fine{margin-top:1cqw;max-width:84cqw;font-size:.86cqw;line-height:1.5;color:#94A3B8}' +
+      '.facts{display:none;width:100%;max-width:1123px;border:1px solid rgba(148,163,184,.22);border-radius:10px;background:#151F32;padding:16px;font-size:15px;line-height:1.5}' +
+      '.facts h2{font-size:16px;color:#F8FAFC;margin-bottom:8px}.facts dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}.facts dt{color:#94A3B8}.facts dd{color:#F8FAFC;overflow-wrap:anywhere}' +
+      '@media screen and (max-width:700px){.facts{display:block}}' +
+      '@media print{html,body{background:#0B1220}.facts{display:none!important}body{display:block;padding:0}main{display:block}.toolbar{display:none}' +
+      '.sheet{width:297mm;height:209.5mm;max-width:none;aspect-ratio:auto;border-radius:0;box-shadow:none;break-inside:avoid;page-break-inside:avoid}' +
+      '.sheet+.sheet{break-before:page;page-break-before:always}}';
+
+    function nameSize(n) { var l = n.length; return l <= 22 ? '4.6cqw' : l <= 34 ? '3.8cqw' : l <= 50 ? '3.1cqw' : '2.5cqw'; }
+    function details(id, name) {
+      var b = BADGE[id], r = record(id) || {}, earned = earnedAt(id);
+      return { id: id, badge: b, name: cleanName(name), ref: r.ref || 'Created when you claim', earnedAt: earned, earnedLabel: longDate(earned) };
+    }
+    function sheetHTML(d) {
+      var b = d.badge, nm = d.name;
+      return '<section class="sheet" style="--acc:' + b.accent + '" aria-label="' + esc(b.name + ' badge' + (nm ? ' for ' + nm : '')) + '">' + bgSVG(b.accent) +
+        '<div class="frame"></div><span class="cn tl"></span><span class="cn tr"></span><span class="cn bl"></span><span class="cn br"></span>' +
+        '<div class="cert"><div class="top"><div class="brand">' + brandSVG() + '<span>DEPLOYMENT ACADEMY</span></div><div class="kind">Certificate of achievement</div></div>' +
+        '<div class="emblem">' + emblemSVG(b) + '</div>' +
+        '<p class="eyebrow">This recognises that</p>' +
+        '<p class="name' + (nm ? '' : ' placeholder') + '" style="--name-size:' + nameSize(nm || 'Your name') + '">' + esc(nm || 'Your name') + '</p>' +
+        '<div class="rule"></div><p class="lead">has earned the Deployment Academy badge</p>' +
+        '<h1 class="title">' + esc(b.name) + '</h1>' +
+        '<p class="desc">' + esc(b.achievement) + '</p>' +
+        '<dl class="meta"><div><dt>Date earned</dt><dd>' + esc(d.earnedLabel) + '</dd></div><div><dt>Badge reference</dt><dd class="mono">' + esc(d.ref) + '</dd></div><div><dt>Badge type</dt><dd>' + esc(b.type) + '</dd></div><div><dt>Academy version</dt><dd>' + esc(CFG.academyVersion) + '</dd></div></dl>' +
+        '<p class="fine">Issued in the learner\u2019s own browser by Deployment Academy, an educational training simulation built on a fictional story (AIST-1234, PR-456). The badge reference was generated locally and is not verified by a central certification authority. This badge records learning activity only; it is not evidence of deployment authorisation, approval authority or operational competence.' + (b.fine ? ' ' + esc(b.fine) : '') + '</p>' +
+        '</div></section>';
+    }
+    /** Plain data for later manual collection and adoption reporting. */
+    function dataJSON(list) {
+      var rows = list.map(function (d) {
+        return { academy: 'Deployment Academy', academyVersion: CFG.academyVersion, badgeId: d.id, badgeName: d.badge.name, badgeType: d.badge.type, badgeReference: d.ref, learnerName: d.name, dateEarned: d.earnedAt.slice(0, 10), generatedAt: new Date().toISOString(), verification: 'Generated locally in the learner\u2019s browser; not verified by a central authority.' };
+      });
+      return JSON.stringify(list.length === 1 ? rows[0] : rows, null, 2).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    }
+    /** A complete standalone HTML document for one or more badges. */
+    function documentHTML(ids, name, opts) {
+      opts = opts || {};
+      var list = ids.map(function (id) { return details(id, name); });
+      var title = list.length === 1 ? 'Deployment Academy \u00b7 ' + list[0].badge.name + (list[0].name ? ' \u00b7 ' + list[0].name : '') : 'Deployment Academy \u00b7 Earned badges' + (list[0] && list[0].name ? ' \u00b7 ' + list[0].name : '');
+      return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>' + esc(title) + '</title><style>' + CERT_CSS + '</style></head><body' + (opts.preview ? ' class="preview"' : '') + '>' +
+        (opts.preview ? '' : '<div class="toolbar"><span>' + (list.length > 1 ? list.length + ' badges, one per page. ' : '') + 'To save as PDF: select Print, choose <strong>Save as PDF</strong> as the destination, then Save.</span><button type="button" onclick="window.print()">Print or save as PDF</button></div>') +
+        '<main>' + list.map(sheetHTML).join('') + '</main>' +
+        // Small screens: the same details as readable text below the badge.
+        (opts.preview ? '' : list.map(function (d) { return '<section class="facts"><h2>' + esc(d.badge.name) + '</h2><dl><dt>Learner</dt><dd>' + esc(d.name) + '</dd><dt>Date earned</dt><dd>' + esc(d.earnedLabel) + '</dd><dt>Reference</dt><dd>' + esc(d.ref) + '</dd><dt>Badge type</dt><dd>' + esc(d.badge.type) + '</dd><dt>Academy version</dt><dd>' + esc(CFG.academyVersion) + '</dd></dl></section>'; }).join('')) +
+        (opts.preview ? '' : '<script type="application/json" id="deployment-academy-badge-data">' + dataJSON(list) + '<\/script>') +
+        '</body></html>';
+    }
+    // The preview and print frames show several sheets with a gap.
+    function noteClaim(ids, name, format, remember) {
+      Store.update(function (s) {
+        var now = new Date().toISOString();
+        ids.forEach(function (id) {
+          var r = s.badges[id]; if (!r) return;
+          r.claimedAt = r.claimedAt || now; r.lastAt = now; r.lastFormat = format; r.downloads = (r.downloads || 0) + 1;
+          r.name = remember ? name : '';
+        });
+        if (remember && s.learnerName !== name) { s.learnerName = name; s.learnerNameAt = Date.now(); }
+      });
+    }
+    function download(ids, name, remember) {
+      var fn = fileName(ids, name);
+      var blob = new Blob([documentHTML(ids, name)], { type: 'text/html;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = fn; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      noteClaim(ids, name, 'html', remember);
+      return fn;
+    }
+    /** Opens the browser's print dialog for the badge only (hidden frame). */
+    function printPDF(ids, name, remember) {
+      var old = document.getElementById('badge-print-frame'); if (old) old.remove();
+      var f = document.createElement('iframe');
+      f.id = 'badge-print-frame'; f.title = 'Badge print layout'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+      f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+      return new Promise(function (resolve) {
+        f.addEventListener('load', function () {
+          try {
+            var w = f.contentWindow;
+            // Older Safari prints the parent page for a hidden frame's title;
+            // the title also becomes the suggested PDF filename.
+            w.document.title = fileName(ids, name).replace(/\.html$/, '');
+            w.focus(); w.print();
+            noteClaim(ids, name, 'pdf', remember);
+            resolve(true);
+          } catch (e) { resolve(false); }
+        }, { once: true });
+        f.srcdoc = documentHTML(ids, name);
+        document.body.appendChild(f);
+      });
+    }
+    function forgetName() {
+      Store.update(function (s) { s.learnerName = ''; s.learnerNameAt = Date.now(); Object.keys(s.badges).forEach(function (k) { s.badges[k].name = ''; }); });
+    }
+    return { status: status, record: record, ensure: ensure, earnedAt: earnedAt, longDate: longDate, earnedIds: earnedIds, fileName: fileName, fileSafe: fileSafe, documentHTML: documentHTML, emblemSVG: emblemSVG, download: download, printPDF: printPDF, forgetName: forgetName };
+  })();
+
+  /* ----- Claim dialog: name, preview, download ----- */
+  var BadgeDialog = (function () {
+    var el = $('#badge-dialog'), inner = $('#bdg-inner');
+    var supports = !!(el && typeof el.showModal === 'function');
+    var ids = [], trigger = null, timer = null, changed = false, backdrop = null;
+    function currentName() { var i = $('#bdg-name'); return i ? cleanName(i.value) : ''; }
+    function updatePreview() {
+      var f = $('#bdg-iframe');
+      if (f) f.srcdoc = Badges.documentHTML(ids, currentName(), { preview: true });
+    }
+    function setStatus(msg) { var s = $('#bdg-status'); if (s) { s.textContent = ''; window.setTimeout(function () { s.textContent = msg; }, 40); } }
+    function showError(on) {
+      var i = $('#bdg-name'), e = $('#bdg-err');
+      if (!i || !e) return;
+      e.hidden = !on;
+      if (on) { i.setAttribute('aria-invalid', 'true'); i.focus(); } else i.removeAttribute('aria-invalid');
+    }
+    function factsHTML() {
+      if (ids.length === 1) {
+        var r = Badges.record(ids[0]);
+        return '<dl class="bdg-facts"><div><dt>Badge reference</dt><dd class="mono">' + esc(r.ref) + '</dd></div><div><dt>Date earned</dt><dd>' + esc(Badges.longDate(Badges.earnedAt(ids[0]))) + '</dd></div><div><dt>Academy version</dt><dd>' + esc(CFG.academyVersion) + '</dd></div></dl>';
+      }
+      return '<ul class="bdg-list">' + ids.map(function (id) {
+        var r = Badges.record(id);
+        return '<li>' + Badges.emblemSVG(BADGE[id], { cls: 'bdg-mini' }) + '<span><strong>' + esc(BADGE[id].name) + '</strong><span class="mono small muted">' + esc(r.ref) + ' · earned ' + esc(Badges.longDate(Badges.earnedAt(id))) + '</span></span></li>';
+      }).join('') + '</ul>';
+    }
+    function open(list, from) {
+      ids = list.filter(function (id) { return BADGE[id] && Progress.badgeEarned(id); });
+      if (!ids.length) return false;
+      ids.forEach(Badges.ensure);
+      trigger = from || document.activeElement;
+      changed = false;
+      var single = ids.length === 1, b = single ? BADGE[ids[0]] : null, r = single ? Badges.record(ids[0]) : null;
+      var st = Store.get(), name = (r && r.name) || st.learnerName || '';
+      var claimed = single ? !!r.claimedAt : ids.every(function (id) { return Badges.record(id).claimedAt; });
+      inner.innerHTML =
+        '<div class="bdg-head"' + (single ? ' style="--bdg-acc:' + b.accent + '"' : '') + '><div><p class="micro bdg-kicker">' + (single ? (claimed ? 'Download your badge again' : 'Claim your badge') : 'Download all earned badges') + '</p>' +
+          '<h2 id="bdg-title">' + (single ? esc(b.name) : ids.length + ' earned badges') + '</h2></div>' +
+          '<button type="button" class="btn btn-quiet bdg-x" data-bdg="close" aria-label="Close">' + icon('close') + '<span>Close</span></button></div>' +
+        '<div class="bdg-grid">' +
+          '<div class="bdg-form">' +
+            '<p id="bdg-desc">' + (single ? 'Enter your name to personalise this badge, check the preview, then download it as an HTML file or save it as a PDF.' : 'Enter your name once for all of your earned badges. You get one file with one badge per page. Each badge keeps its own reference.') + '</p>' +
+            '<div class="field"><label for="bdg-name">Your name, as it should appear on the badge <span class="req">(required)</span></label>' +
+              '<input type="text" id="bdg-name" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="bdg-name-help bdg-err" value="' + esc(name) + '">' +
+              '<p class="field-error" id="bdg-err" hidden>' + icon('caution') + 'Enter your name to create your badge.</p>' +
+              '<p class="small muted" id="bdg-name-help">Used only to personalise the file you download. It stays in this browser: it is never sent anywhere, and no email address or other details are collected.</p></div>' +
+            '<label class="toggle bdg-remember"><input type="checkbox" id="bdg-remember" checked><span>Remember this name in this browser<span class="t-sub">So you do not need to type it for your next badge. You can still use a different name for any badge.</span></span></label>' +
+            (st.learnerName ? '<p class="small"><button type="button" class="link-btn" data-bdg="forget">Forget my saved name</button></p>' : '') +
+          '</div>' +
+          '<div class="bdg-preview"><p class="micro muted">Preview</p><div class="bdg-frame' + (single ? '' : ' multi') + '"><iframe id="bdg-iframe" title="Preview of your personalised badge" sandbox="" tabindex="-1"></iframe></div></div>' +
+          '<div class="bdg-actions">' + factsHTML() +
+            '<div class="btn-row"><button type="button" class="btn btn-primary" data-bdg="html">' + icon('download') + 'Download HTML</button><button type="button" class="btn" data-bdg="pdf">' + icon('print') + 'Download PDF</button></div>' +
+            '<p class="small muted">' + (single ? '<strong>Download PDF</strong> opens your browser’s print dialog with the badge on one A4 landscape page.' : '<strong>Download PDF</strong> opens your browser’s print dialog with one badge per A4 landscape page.') + ' Choose <strong>Save as PDF</strong> (or Microsoft Print to PDF) as the destination, then select Save.</p>' +
+            '<p class="bdg-status" id="bdg-status" role="status" aria-live="polite"></p>' +
+          '</div>' +
+        '</div>' +
+        '<p class="small muted bdg-foot">' + icon('info') + '<span>Badge references are created in this browser and stay the same each time you download the same badge. They are not verified by a central certification authority, and downloads are not reported to anyone. Badges record learning activity only.</span></p>';
+      if (supports) el.showModal();
+      else {
+        backdrop = document.createElement('div'); backdrop.className = 'dialog-fallback-backdrop'; document.body.appendChild(backdrop);
+        el.setAttribute('open', ''); el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.classList.add('fallback-open');
+      }
+      inner.scrollTop = 0;
+      updatePreview();
+      var input = $('#bdg-name');
+      input.addEventListener('input', function () {
+        if (cleanName(input.value)) showError(false);
+        window.clearTimeout(timer); timer = window.setTimeout(updatePreview, 150);
+      });
+      input.focus();
+      if (input.value) input.select();
+      return true;
+    }
+    function close() {
+      if (!isOpen()) return;
+      if (supports) el.close();
+      else { el.removeAttribute('open'); el.classList.remove('fallback-open'); if (backdrop) { backdrop.remove(); backdrop = null; } afterClose(); }
+    }
+    function afterClose() {
+      window.clearTimeout(timer);
+      inner.innerHTML = '';
+      var sel = trigger && trigger.getAttribute ? (trigger.getAttribute('data-action') ? '[data-action="' + trigger.getAttribute('data-action') + '"]' + (trigger.getAttribute('data-badge') ? '[data-badge="' + trigger.getAttribute('data-badge') + '"]' : '') : null) : null;
+      if (changed) render({ keepFocus: true });
+      var t = (sel && $(sel)) || (trigger && document.contains(trigger) ? trigger : null);
+      if (t) t.focus();
+      trigger = null;
+    }
+    function isOpen() { return !!(el && el.hasAttribute('open')); }
+    function act(kind) {
+      if (kind === 'close') { close(); return; }
+      if (kind === 'forget') {
+        Badges.forgetName(); changed = true;
+        var f = $('[data-bdg="forget"]'); if (f) f.parentNode.remove();
+        $('#bdg-name').value = ''; updatePreview(); $('#bdg-name').focus();
+        setStatus('Your saved name was removed from this browser.');
+        return;
+      }
+      // Eligibility is checked again at the moment of download.
+      ids = ids.filter(function (id) { return Progress.badgeEarned(id); });
+      if (!ids.length) { setStatus('This badge has not been earned, so it cannot be downloaded.'); return; }
+      var name = currentName();
+      if (!name) { showError(true); setStatus(''); return; }
+      var remember = $('#bdg-remember').checked;
+      if (kind === 'html') {
+        var fn;
+        try { fn = Badges.download(ids, name, remember); }
+        catch (e) { setStatus('The download could not start in this browser. Try Download PDF instead.'); return; }
+        changed = true;
+        setStatus('Download started: ' + fn + '. Look in your browser’s downloads.');
+        announce('Badge downloaded as HTML.');
+      } else if (kind === 'pdf') {
+        setStatus('Opening the print dialog…');
+        Badges.printPDF(ids, name, remember).then(function (ok) {
+          if (ok) { changed = true; setStatus('The print dialog was opened. To keep a PDF, choose Save as PDF as the destination and select Save. Nothing is saved until you do.'); }
+          else setStatus('Your browser did not open the print dialog from here. Use Download HTML, open the file and select Print or save as PDF.');
+        });
+      }
+    }
+    if (el) {
+      el.addEventListener('close', afterClose);
+      el.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-bdg]');
+        if (b) { e.preventDefault(); act(b.getAttribute('data-bdg')); return; }
+        if (e.target === el) close(); // backdrop click
+      });
+      el.addEventListener('keydown', function (e) {
+        if (!supports && e.key === 'Escape') { e.preventDefault(); close(); }
+        if (e.key === 'Enter' && e.target && e.target.id === 'bdg-name') {
+          // Enter confirms the name (and refreshes the preview); it does not download.
+          e.preventDefault();
+          if (!currentName()) { showError(true); return; }
+          window.clearTimeout(timer); updatePreview(); var h = $('[data-bdg="html"]'); if (h) h.focus();
+        }
+      });
+    }
+    return { open: open, close: close, isOpen: isOpen };
+  })();
 
   VIEWS.notfound = function () {
     return { title: 'Not found', nav: null, html: '<section class="screen" aria-labelledby="screen-title"><h1 id="screen-title" tabindex="-1">Page not found</h1><p style="margin:12px 0">That location is not in the Academy. Your progress is unaffected.</p><a class="btn btn-primary" href="#/map">Back to Mission Map</a></section>' };
@@ -4042,7 +4549,7 @@ DA.PIPELINES = [
     'sim-comp': function (el) { if (Sim) Sim.setComp(el.getAttribute('data-comp'), el.checked); },
     'progress-reset': function () {
       Dialog.open({ title: 'Reset Academy progress?', danger: true, confirm: 'Reset progress',
-        body: '<p>This clears walkthrough completion, explored destinations, badges, your saved place and all simulation choices in this browser.</p><p>It cannot be undone. The briefing and the tour will not be shown again automatically, and you can still take the tour from the header.</p>' }).then(function (ok) {
+        body: '<p>This clears walkthrough completion, explored destinations, badges and badge claims (including their references and your saved name), your saved place and all simulation choices in this browser. Badge files you have already downloaded are not affected.</p><p>It cannot be undone. The briefing and the tour will not be shown again automatically, and you can still take the tour from the header.</p>' }).then(function (ok) {
         if (!ok) return;
         Store.resetProgress();
         mapState.selected = null;
@@ -4053,6 +4560,20 @@ DA.PIPELINES = [
       });
     },
     'summary-download': function () { downloadSummary(); },
+    'badge-claim': function (el) {
+      var id = el.getAttribute('data-badge'), b = BADGE[id];
+      if (!b) return;
+      if (!Progress.badgeEarned(id)) {
+        Notices.add({ id: 'badge-locked', kind: 'warn', text: b.name + ' has not been earned yet, so it cannot be claimed. ' + b.rule });
+        return;
+      }
+      BadgeDialog.open([id], el);
+    },
+    'badge-all': function (el) {
+      var list = Badges.earnedIds();
+      if (!list.length) { Notices.add({ id: 'badge-locked', kind: 'warn', text: 'No badges have been earned yet. Complete a guided walkthrough to earn one.' }); return; }
+      BadgeDialog.open(list, el);
+    },
     'summary-print': function () { window.print(); }
   };
   function curWs() { var r = parseHash(); return r.parts[1]; }

@@ -22,3 +22,13 @@ They need Node.js and Playwright with a Chromium browser available locally.
   progress, progress reset keeping onboarding state, existing learners, deep
   links, ten viewport sizes (320×640 to 1920×1080), reduced motion and blocked
   storage. Set `SHOTS=<folder>` to keep a screenshot of every step at every size.
+- `LANG=C.UTF-8 node tests/badge-claims.js` checks personalised downloadable
+  badges: no claim for unearned badges (including a forced attempt), name entry,
+  validation, editing, "remember" and "forget", special characters and HTML
+  escaping, the generated self-contained HTML file and its embedded data,
+  print-to-PDF (one A4 landscape page per badge, print dialog stubbed), stable
+  references across re-downloads and reloads, Mission Debrief "download all",
+  unchanged eligibility and progress formula, malformed stored data, Academy
+  reset, and layouts at 1440, 768, 375 and 320 px. Set `SHOTS=<folder>` to keep
+  screenshots and the generated PDFs. The UTF-8 locale only keeps non-ASCII
+  characters in headless Chromium's suggested download filenames.
