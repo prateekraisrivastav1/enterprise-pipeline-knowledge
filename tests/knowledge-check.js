@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
-const FILE = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const FILE = 'file://' + path.resolve(__dirname, '..', process.env.DA_FILE || 'index.html');
 const KEY = 'deploymentAcademy.state.v2';
 const SHOTS = process.env.SHOTS || null;
 const fails = [];
@@ -47,7 +47,7 @@ async function answerQ(p, k) {
 
 (async () => {
   const browser = await chromium.launch();
-  const src = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+  const src = fs.readFileSync(path.resolve(__dirname, '..', process.env.DA_FILE || 'index.html'), 'utf8');
   // Correct answers, parsed from DA.KNOWLEDGE_CHECKS in the file.
   const block = src.slice(src.indexOf('DA.KNOWLEDGE_CHECKS = {'), src.indexOf('/* ----- Badges'));
   const KEYS = {};

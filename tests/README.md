@@ -5,6 +5,9 @@ which stays a single standalone `index.html` with no build step or dependencies.
 
 They need Node.js and Playwright with a Chromium browser available locally.
 
+Every script tests `index.html` by default. Set `DA_FILE=design-2-index.html`
+to run the same checks against the Design 2 (dark SaaS) redesign.
+
 - `node tests/smoke-routes.js` opens `index.html` from `file://`, visits every
   route and reports page errors, console errors, any network request and
   horizontal overflow. Set `WIDTHS=320,375,599,768,820,1100,1280,1440` to check

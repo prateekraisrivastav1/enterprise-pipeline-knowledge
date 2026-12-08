@@ -3,7 +3,7 @@
 // blocked storage, glossary, debrief download. Run: node tests/functional-flows.js
 const path = require('path');
 const { chromium } = require('playwright');
-const FILE = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const FILE = 'file://' + path.resolve(__dirname, '..', process.env.DA_FILE || 'index.html');
 const KEY = 'deploymentAcademy.state.v2';
 const fails = [];
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ✓ ' + msg); };
