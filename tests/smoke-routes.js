@@ -4,7 +4,7 @@
 // (Requires Playwright to be available; it is a test aid only, not part of the app.)
 const path = require('path');
 const { chromium } = require('playwright');
-const FILE = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const FILE = 'file://' + path.resolve(__dirname, '..', process.env.DA_FILE || 'index.html');
 const WIDTHS = (process.env.WIDTHS || '1440').split(',').map(Number);
 
 (async () => {
