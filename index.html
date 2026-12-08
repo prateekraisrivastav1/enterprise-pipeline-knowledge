@@ -556,6 +556,56 @@ details.legend > summary .sum-sub { font-weight: var(--fw-regular); color: var(-
 .recap-list li::before { counter-increment: r; content: counter(r); width: 24px; height: 24px; border-radius: 50%; background: var(--panel-2); display: grid; place-items: center; font-size: .75rem; font-weight: 700; }
 .success-banner { display: grid; grid-template-columns: auto 1fr; gap: var(--s4); align-items: start; padding: var(--pad-card); border: 1px solid var(--uat); border-radius: var(--radius-l); background: rgba(45,212,191,.07); }
 .success-banner > .icon { width: 30px; height: 30px; color: var(--uat); }
+/* Quick Knowledge Check: a calm practice card after the recap. Kept apart
+   from the simulator look (no stage list, no azure run panel). */
+.kc { margin-top: var(--space-section); max-width: 860px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius-l); padding: var(--pad-card); display: grid; gap: var(--s5); }
+.kc-head { display: grid; grid-template-columns: auto 1fr; gap: var(--s3); align-items: start; }
+.kc-head h2 { font-size: var(--fs-section); margin-bottom: var(--s1); }
+.kc-head .kc-glyph { width: 26px; height: 26px; color: var(--text-strong); margin-top: 3px; }
+.kc-stage { display: grid; gap: var(--s4); }
+.kc-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.kc-dots { display: flex; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.kc-dots li { margin: 0; width: 28px; height: 6px; border-radius: 3px; background: var(--panel-2); }
+.kc-dots li.done { background: var(--muted); }
+.kc-dots li.now { background: var(--text-strong); }
+.kc-q { border: 0; padding: 0; margin: 0; min-width: 0; }
+.kc-q legend { padding: 0; margin-bottom: var(--s4); font-size: var(--fs-card); font-weight: var(--fw-semibold); line-height: var(--lh-heading); color: var(--text-strong); }
+.kc-opts { display: grid; gap: var(--s3); }
+.kc-opt { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s3); align-items: start; padding: var(--s3) var(--s4); min-height: var(--btn-h); border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-sunken); cursor: pointer; transition: border-color var(--dur-fast), background var(--dur-fast); }
+.kc-opt:hover { border-color: var(--muted); }
+.kc-opt input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.kc-opt:has(input:checked) { border-color: var(--accent); background: rgba(56,189,248,.08); }
+.kc-opt:has(input:disabled) { cursor: default; }
+.kc-opt input:disabled { cursor: default; }
+.kc-opt.is-right, .kc-opt.is-right:has(input:checked) { border-color: var(--uat); background: rgba(45,212,191,.07); }
+.kc-opt.is-wrong, .kc-opt.is-wrong:has(input:checked) { border-color: rgba(248,113,113,.6); background: transparent; }
+.kc-opt .kc-mark { grid-column: 2; }
+.kc-opt-text { min-width: 0; }
+.kc-mark { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-meta); font-weight: var(--fw-bold); letter-spacing: .04em; text-transform: uppercase; }
+.kc-mark .icon { width: 14px; height: 14px; }
+.kc-mark.right { color: var(--uat); }
+.kc-mark.wrong { color: var(--fail); }
+.kc-hint { color: var(--human); font-size: var(--fs-support); min-height: 0; }
+.kc-hint:empty { display: none; }
+.kc-feedback { border-left: 3px solid var(--muted); padding: var(--s3) var(--s4); background: var(--surface-sunken); border-radius: 0 var(--radius-m) var(--radius-m) 0; display: grid; gap: var(--s2); }
+.kc-feedback.right { border-left-color: var(--uat); }
+.kc-feedback h3 { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-body); }
+.kc-feedback.right h3 .icon { color: var(--uat); }
+.kc-feedback.wrong h3 .icon { color: var(--muted); }
+.kc-result { display: grid; gap: var(--s1); }
+.kc-score { font-size: 2.25rem; line-height: 1.1; color: var(--text-strong); }
+.kc-last { color: var(--text-body); }
+.kc-rev-title { font-size: var(--fs-body); }
+.kc-review { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s3); }
+.kc-rev { margin: 0 !important; padding: var(--s3) var(--s4); border: 1px solid var(--line-soft); border-radius: var(--radius-m); display: grid; gap: var(--s1); }
+.kc-rev-q { display: grid; gap: var(--s1); font-weight: var(--fw-semibold); color: var(--text-strong); }
+.kc-note { display: grid; grid-template-columns: auto 1fr; gap: var(--s2); align-items: start; font-size: var(--fs-support); color: var(--muted); border-top: 1px solid var(--line-soft); padding-top: var(--s4); }
+.kc-note .icon { width: 16px; height: 16px; margin-top: 3px; }
+@media (max-width: 599px) {
+  .kc { padding: var(--s4); gap: var(--s4); }
+  .kc-head h2 { font-size: var(--fs-card); }
+  .kc .btn-row .btn { width: 100%; }
+}
 /* Mini flow visual used inside walkthrough stages */
 .mini-flow { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .mini-flow li { margin: 0; display: flex; align-items: center; gap: var(--s2); }
@@ -702,6 +752,8 @@ details.legend > summary .sum-sub { font-weight: var(--fw-regular); color: var(-
 .p-row .glyph { width: 22px; height: 22px; color: var(--row-accent, var(--accent)); }
 .p-row .nm { font-weight: 600; color: var(--text-strong); min-width: 0; }
 .p-row .nm .sub { display: block; font-weight: var(--fw-regular); color: var(--muted); font-size: var(--fs-support); margin-top: 2px; }
+.p-row .nm .kc-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
+.p-row .nm .kc-status .icon { width: 14px; height: 14px; }
 .p-row .right { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2); }
 .badges { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--s4); }
 .badge { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4); align-items: start; padding: var(--s5); min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); }
@@ -1755,6 +1807,112 @@ DA.SCENARIOS = [
   }
 ];
 
+/* ----- Quick Knowledge Checks (owner request, December 2026) ----------- */
+// Three friendly questions at the end of each guided walkthrough. Each
+// question has three options and exactly one correct answer (`answer`,
+// 0-based). Every option has its own plain-English explanation, shown after
+// Check answer. Questions use only what the matching walkthrough teaches.
+// Scores are for the learner's own practice: they never affect walkthrough
+// completion, badges, graduation or the 50/50 progress calculation.
+DA.KNOWLEDGE_CHECKS = {
+  package: [
+    { q: 'PR-456 has been raised and the PR validation pipeline runs. What does it do?',
+      answer: 1,
+      options: [
+        { text: 'It deploys the change to UAT so the team can try it.',
+          why: 'PR validation does not deploy anything. UAT deployment is a separate pipeline that normally starts after the change is merged and packaged.' },
+        { text: 'It checks the changed files, such as naming rules, SQL content and a security scan, before the change is merged.',
+          why: 'PR validation looks at the change before it reaches main, so problems are caught early. Passing the checks is not a deployment or a package.' },
+        { text: 'It builds the package and stores it in Cloudsmith.',
+          why: 'Packaging is done by a different pipeline, post-merge packaging, which runs only after the merge. PR validation does not package anything.' }
+      ] },
+    { q: 'When does the post-merge packaging pipeline run?',
+      answer: 0,
+      options: [
+        { text: 'After the pull request is merged into main, when the merge changes component files.',
+          why: 'Packaging is a separate pipeline that starts after the merge, and only when Snowflake, JS7, data or Power BI files changed.' },
+        { text: 'As soon as the pull request is raised, as part of PR validation.',
+          why: 'When the PR is raised, only PR validation runs. Packaging waits until the change has been reviewed and merged.' },
+        { text: 'Only after the team has accepted the change in UAT.',
+          why: 'Packaging comes before any deployment. UAT uses the bundle that packaging has already stored in Cloudsmith.' }
+      ] },
+    { q: 'The bundle AIST-1234-PR-456 is now stored in Cloudsmith. What has been deployed so far?',
+      answer: 2,
+      options: [
+        { text: 'The change is live in UAT.',
+          why: 'Storing the bundle is not a deployment. The UAT pipeline is a separate run that downloads the bundle afterwards.' },
+        { text: 'The change is live in both UAT and PROD.',
+          why: 'Nothing reaches PROD from packaging. A PROD release is a separate run that a person starts later.' },
+        { text: 'Nothing yet. The stored bundle is what the separate UAT and PROD pipelines use later.',
+          why: 'A merge and a stored package are not a deployment. The UAT and PROD pipelines download their content from these stored bundles.' }
+      ] }
+  ],
+  uat: [
+    { q: 'How does the UAT pipeline normally start for AIST-1234-PR-456?',
+      answer: 0,
+      options: [
+        { text: 'Automatically, when the post-merge packaging run finishes.',
+          why: 'The UAT pipeline is linked to the packaging pipeline and starts when it completes. A person can also run it manually, but no one has to.' },
+        { text: 'When someone types the Jira story into a UAT story input.',
+          why: 'The UAT pipeline has no story input. It reads the story and PR from the packaging run it is linked to.' },
+        { text: 'Automatically, as soon as the pull request is raised.',
+          why: 'Raising the PR starts PR validation only. UAT waits for the merge and for post-merge packaging to finish.' }
+      ] },
+    { q: 'The UAT run reaches the approval gate on the SYST environment. What does that mean?',
+      answer: 2,
+      options: [
+        { text: 'The pipeline tests the report to check the numbers are right.',
+          why: 'The gate does not test anything. Checking that the report is right is human testing in UAT, outside the pipeline.' },
+        { text: 'The PROD release starts automatically.',
+          why: 'The UAT pipeline never starts PROD. A production release is a separate run that a person starts.' },
+        { text: 'The run waits, and nothing deploys to UAT until the checks set on the SYST environment are satisfied.',
+          why: 'The gate holds the run before any component deploys. The pipeline file shows the gate; who approves is set outside the pipeline file and is to confirm with your team.' }
+      ] },
+    { q: 'The UAT deployment summary shows all four components succeeded. What does that tell you?',
+      answer: 1,
+      options: [
+        { text: 'The change has passed UAT testing and is accepted.',
+          why: 'A successful run is not testing or acceptance. Those are done by people after the deployment and are not part of the pipeline.' },
+        { text: 'The deployment steps worked. The team still tests the change in UAT and decides whether to accept it.',
+          why: 'A green pipeline means the files were deployed. Only people can confirm the change works for the business.' },
+        { text: 'The PROD release will now run automatically.',
+          why: 'Nothing starts PROD automatically. A production release is a separate, manual run.' }
+      ] }
+  ],
+  prod: [
+    { q: 'How does the PROD release for AIST-1234 start?',
+      answer: 2,
+      options: [
+        { text: 'Automatically, as soon as the UAT run finishes.',
+          why: 'PROD is not the next step of the UAT run. It is a separate pipeline with its own run.' },
+        { text: 'Automatically, as soon as the bundle is stored in Cloudsmith.',
+          why: 'When post-merge packaging finishes, the UAT pipeline can start automatically, but PROD never does. PROD reads the stored bundles only when a person starts a release.' },
+        { text: 'A person starts a new, separate run of the PROD pipeline and gives the release inputs.',
+          why: 'Every production release is started by hand, with a release number and the Jira stories to include. Being able to see the Run button does not mean you are allowed to use it.' }
+      ] },
+    { q: 'The person starting the release turns on "dry run only". What happens?',
+      answer: 0,
+      options: [
+        { text: 'The release is prepared and any Snowflake changes are dry-run. Approval, deployment and the prod-branch update are skipped.',
+          why: 'Dry run only still prepares the release, so the bundles are downloaded and tagged in Cloudsmith, and it dry-runs Snowflake if there are Snowflake changes. Then it stops: nothing is approved, deployed or merged to the prod branch.' },
+        { text: 'Every component, including JS7 and Power BI, is trial-deployed without changing anything.',
+          why: 'Only Snowflake has a dry run. Dry run only is not a trial run of JS7, Data Files or Power BI.' },
+        { text: 'Everything is deployed as normal, but the release is not tagged.',
+          why: 'With dry run only on, no component is deployed at all. Approval and the prod-branch update are skipped as well.' }
+      ] },
+    { q: 'In a normal PROD run, what has to happen before the components deploy to production?',
+      answer: 1,
+      options: [
+        { text: 'Nothing. The components deploy straight after the inputs are checked.',
+          why: 'The release is prepared, Snowflake changes are dry-run if there are any, and then the run waits at the approval gate. Nothing deploys before the gate.' },
+        { text: 'The run must pass the approval gate on the PROD environment.',
+          why: 'Nothing deploys to production until the checks on the PROD environment are satisfied. The approval policy and approvers are set outside the pipeline file and are to confirm with your team.' },
+        { text: 'The Snowflake dry run approves the release automatically.',
+          why: 'The dry run checks Snowflake changes only. It does not approve anything; the approval gate is a separate step.' }
+      ] }
+  ]
+};
+
 /* ----- Badges (CLAUDE.md §9) ------------------------------------------- */
 // Eligibility rules live in Progress.badgeEarned (unchanged). The fields
 // code, file, type, accent, emblem and achievement are used only by the
@@ -2169,6 +2327,35 @@ DA.PIPELINES = [
       b.legacyNoticed = o.legacyNoticed === true;
       return b;
     }
+    /** Quick Knowledge Check record for one walkthrough. Practice only: it
+     *  never feeds walkthrough completion, badges or the progress formula.
+     *  `answers` holds the checked option index per question in the latest
+     *  attempt (null = not answered yet). `score` is the latest finished
+     *  attempt's score; `completed` stays true once any attempt is finished;
+     *  `allAnswered` describes the latest attempt only. */
+    function blankKc() {
+      return { attempted: false, completed: false, allAnswered: false, score: null, answers: [null, null, null], attempts: 0, completedAt: null, lastAt: 0 };
+    }
+    function blankKcAll() { return { package: blankKc(), uat: blankKc(), prod: blankKc() }; }
+    function normKc(raw) {
+      var out = blankKcAll();
+      if (!raw || typeof raw !== 'object') return out;
+      Object.keys(out).forEach(function (id) {
+        var r = raw[id], qs = DA.KNOWLEDGE_CHECKS[id], k = out[id];
+        if (!r || typeof r !== 'object') return;
+        k.answers = qs.map(function (q, i) { var a = Array.isArray(r.answers) ? r.answers[i] : null; return (typeof a === 'number' && a >= 0 && a < q.options.length && Math.floor(a) === a) ? a : null; });
+        k.allAnswered = k.answers.every(function (a) { return a !== null; });
+        k.attempted = r.attempted === true || k.answers.some(function (a) { return a !== null; });
+        var sc = parseInt(r.score, 10);
+        k.score = (r.score !== null && sc >= 0 && sc <= qs.length) ? sc : null;
+        k.completed = r.completed === true && k.score !== null;
+        if (!k.completed) k.score = null;
+        k.attempts = Math.max(0, parseInt(r.attempts, 10) || 0);
+        k.completedAt = isStr(r.completedAt) && !isNaN(Date.parse(r.completedAt)) ? r.completedAt : null;
+        k.lastAt = typeof r.lastAt === 'number' ? r.lastAt : 0;
+      });
+      return out;
+    }
     function blank() {
       return {
         v: 2, rev: 0, resetAt: 0,
@@ -2184,6 +2371,8 @@ DA.PIPELINES = [
         // optional saved name. Local only; never sent anywhere.
         badges: {},
         learnerName: '', learnerNameAt: 0,
+        // Quick Knowledge Checks (practice only; see blankKc).
+        kc: blankKcAll(),
         updatedAt: null
       };
     }
@@ -2244,6 +2433,7 @@ DA.PIPELINES = [
       s.badges = normBadges(raw.badges);
       s.learnerName = cleanName(raw.learnerName);
       s.learnerNameAt = typeof raw.learnerNameAt === 'number' ? raw.learnerNameAt : 0;
+      s.kc = normKc(raw.kc);
       s.updatedAt = raw.updatedAt || null;
       return s;
     }
@@ -2348,6 +2538,16 @@ DA.PIPELINES = [
         if (theirs.claimedAt && (!mine.claimedAt || theirs.claimedAt < mine.claimedAt)) mine.claimedAt = theirs.claimedAt;
         mine.downloads = Math.max(mine.downloads || 0, theirs.downloads || 0);
       });
+      // Knowledge checks: the latest activity wins; a finished check stays finished.
+      Object.keys(state.kc).forEach(function (id) {
+        var a = state.kc[id], b = other.kc && other.kc[id];
+        if (!b) return;
+        var newer = (b.lastAt || 0) > (a.lastAt || 0) ? b : a, older = newer === a ? b : a;
+        var rec = clone(newer);
+        if (!rec.completed && older.completed) { rec.completed = true; rec.score = older.score; rec.completedAt = older.completedAt; }
+        rec.attempts = Math.max(a.attempts, b.attempts);
+        state.kc[id] = rec;
+      });
       // Saved name: the latest explicit change wins (including "forget").
       if ((other.learnerNameAt || 0) > (state.learnerNameAt || 0)) { state.learnerName = other.learnerName; state.learnerNameAt = other.learnerNameAt; }
     }
@@ -2400,7 +2600,8 @@ DA.PIPELINES = [
         return keepWs;
       },
       blankWorkspaces: blankWorkspaces,
-      blankDeploy: blankDeploy
+      blankDeploy: blankDeploy,
+      blankKc: blankKc
     };
   })();
 
@@ -3381,9 +3582,14 @@ DA.PIPELINES = [
         '<aside class="frame-panel"><div class="panel-card"><h2>Takeaways</h2>' + bullets(sc.takeaways) + '</div>' +
         '<div class="panel-card"><h2>What next?</h2><div class="btn-row"><a class="btn btn-primary" href="#/mission">Your Deployment Mission</a><a class="btn" href="' + destHref(sc.dest) + '">' + esc(DEST[sc.dest].name) + '</a><a class="btn btn-quiet" href="#/progress">My Progress</a></div>' +
         '<div class="btn-row"><button type="button" class="btn btn-quiet" data-action="walk-start" data-scenario="' + id + '">' + icon('replay') + 'Replay walkthrough</button></div>' +
-        (Progress.allScenariosDone() ? '<p><a class="btn btn-primary" href="#/dest/debrief">All three done: open Mission Debrief</a></p>' : '') + '</div></aside></div></section>';
+        (Progress.allScenariosDone() ? '<p><a class="btn btn-primary" href="#/dest/debrief">All three done: open Mission Debrief</a></p>' : '') + '</div></aside></div>' +
+        KC.shell(id) + '</section>';
       // Display only: completion is recorded by the Finish action on the last step.
-      return { title: sc.title + ' complete', nav: 'map', sub: true, html: html2, resumable: true };
+      return { title: sc.title + ' complete', nav: 'map', sub: true, html: html2, resumable: true, mount: function () {
+        KC.mount(id);
+        // From My Progress (?kc=1): bring the knowledge check into view after the router's own focus.
+        if (parseHash().params.kc) window.setTimeout(function () { var t = $('#kc-title'); if (t) { t.scrollIntoView({ block: 'start', behavior: prefersReduced() ? 'auto' : 'smooth' }); t.focus({ preventScroll: true }); } }, 0);
+      } };
     }
     var n = parseInt(stepArg, 10);
     if (!(n >= 1 && n <= total)) return VIEWS.notfound();
@@ -3404,6 +3610,136 @@ DA.PIPELINES = [
     return { title: sc.title + ' · Step ' + n, nav: 'map', sub: true, html: html3, resumable: true,
       mount: function () { Store.update(function (st3) { st3.scenarios[id].step = n; }); announce('Step ' + n + ' of ' + total + ': ' + step.title); } };
   };
+
+  /* ===== QUICK KNOWLEDGE CHECK (end of each walkthrough) ================= */
+  // Three friendly questions after the recap on a finished walkthrough's
+  // end screen. One question at a time: choose an answer, Check answer, read
+  // why, then continue. Unlimited retries, no timer, no negative marking.
+  // Practice only: nothing here changes walkthrough completion, badges,
+  // graduation or the 50/50 progress calculation (see Progress).
+  var KC = (function () {
+    var ui = {};   // scenario id → { mode: 'intro' | 'q' | 'result', i }
+    var sel = {};  // scenario id → option chosen but not yet checked
+    function rec(id) { return Store.get().kc[id]; }
+    function qs(id) { return DA.KNOWLEDGE_CHECKS[id]; }
+    function score(id) { var r = rec(id); return qs(id).filter(function (q, i) { return r.answers[i] === q.answer; }).length; }
+    function firstOpen(id) { var a = rec(id).answers; for (var i = 0; i < a.length; i++) if (a[i] === null) return i; return -1; }
+    /** Where to show the learner on arrival: their result, the next
+     *  unanswered question of an attempt in progress, or the introduction. */
+    function derive(id) {
+      var r = rec(id), open = firstOpen(id);
+      if (open < 0) return { mode: 'result' };
+      if (open > 0) return { mode: 'q', i: open };
+      return { mode: 'intro' };
+    }
+    function statusText(id) {
+      var r = rec(id), n = qs(id).length;
+      if (!r.attempted && !r.completed) return 'Not tried yet';
+      var answered = r.answers.filter(function (a) { return a !== null; }).length;
+      var inProg = answered > 0 && answered < n;
+      if (r.completed) return 'Latest score ' + r.score + '/' + n + (inProg ? ' · new try in progress (' + answered + ' of ' + n + ' answered)' : '');
+      return 'In progress · ' + answered + ' of ' + n + ' answered';
+    }
+    function shell(id) {
+      return '<section class="kc" id="kc" aria-labelledby="kc-title"><div class="kc-head">' + icon('question', 'icon kc-glyph') +
+        '<div><h2 id="kc-title" tabindex="-1">Quick Knowledge Check</h2><p class="small">Three short questions about what you just followed. There is no time limit, and you can try again as often as you like.</p></div></div>' +
+        '<div id="kc-body" data-scenario="' + id + '"></div>' +
+        '<p class="kc-note">' + icon('info') + '<span>Just for practice. Your answers are saved in this browser only, never change your walkthrough completion, badges or progress, and you do not need every answer right.</span></p></section>';
+    }
+    function dots(id, at) {
+      var r = rec(id);
+      return '<ol class="kc-dots" aria-hidden="true">' + qs(id).map(function (q, i) {
+        return '<li class="' + (i === at ? 'now' : r.answers[i] !== null ? 'done' : '') + '"></li>';
+      }).join('') + '</ol>';
+    }
+    function introHTML(id) {
+      var r = rec(id), n = qs(id).length;
+      return '<div class="kc-stage">' +
+        (r.completed ? '<p class="kc-last">Your latest score: <strong>' + r.score + '/' + n + '</strong></p>' : '') +
+        '<div class="btn-row"><button type="button" class="btn btn-primary" data-action="kc-start" data-scenario="' + id + '">' + icon(r.completed ? 'replay' : 'play') + (r.completed ? 'Try the questions again' : 'Start the questions') + '</button></div></div>';
+    }
+    function questionHTML(id, i) {
+      var q = qs(id)[i], r = rec(id), checked = r.answers[i], done = checked !== null, n = qs(id).length;
+      var pick = done ? checked : sel[id];
+      var opts = q.options.map(function (o, k) {
+        var cls = 'kc-opt', mark = '';
+        if (done) {
+          if (k === q.answer) { cls += ' is-right'; mark = '<span class="kc-mark right">' + icon('check') + 'Correct answer</span>'; }
+          else if (k === checked) { cls += ' is-wrong'; mark = '<span class="kc-mark wrong">' + icon('close') + 'Your answer</span>'; }
+        }
+        return '<label class="' + cls + '"><input type="radio" name="kc-' + id + '-' + i + '" value="' + k + '" data-action="kc-pick" data-scenario="' + id + '"' + (pick === k ? ' checked' : '') + (done ? ' disabled' : '') + '><span class="kc-opt-text">' + esc(o.text) + '</span>' + mark + '</label>';
+      }).join('');
+      var fb = '';
+      if (done) {
+        var right = checked === q.answer;
+        fb = '<div class="kc-feedback ' + (right ? 'right' : 'wrong') + '">' +
+          '<h3 id="kc-fb" tabindex="-1">' + icon(right ? 'check' : 'info') + (right ? 'Correct' : 'Not quite') + '</h3>' +
+          '<p>' + esc(q.options[checked].why) + '</p>' +
+          (right ? '' : '<p><strong>The correct answer:</strong> ' + esc(q.options[q.answer].text) + '</p><p>' + esc(q.options[q.answer].why) + '</p>') + '</div>';
+      }
+      var last = i === n - 1;
+      return '<div class="kc-stage"><div class="kc-top"><p class="micro muted">Question ' + (i + 1) + ' of ' + n + '</p>' + dots(id, i) + '</div>' +
+        '<fieldset class="kc-q"><legend id="kc-q-legend" tabindex="-1">' + esc(q.q) + '</legend><div class="kc-opts">' + opts + '</div></fieldset>' +
+        '<p class="kc-hint" id="kc-hint" role="alert"></p>' + fb +
+        '<div class="btn-row">' + (done
+          ? '<button type="button" class="btn btn-primary" data-action="kc-next" data-scenario="' + id + '">' + (last ? 'See my result' : 'Next question') + ' ' + icon('arrowRight') + '</button>'
+          : '<button type="button" class="btn btn-primary" data-action="kc-check" data-scenario="' + id + '">' + icon('check') + 'Check answer</button>') + '</div></div>';
+    }
+    function resultHTML(id) {
+      var r = rec(id), n = qs(id).length, got = score(id);
+      var msg = got === n ? 'All ' + n + ' right. Nicely done.' : got === 0 ? 'These ideas take a little time to settle. The explanations below walk through each answer.' : 'Good going. Have a look at the explanations below for the ' + (n - got === 1 ? 'one' : 'ones') + ' you missed.';
+      var review = qs(id).map(function (q, i) {
+        var a = r.answers[i], right = a === q.answer;
+        return '<li class="kc-rev ' + (right ? 'right' : 'wrong') + '"><p class="kc-rev-q"><span class="kc-mark ' + (right ? 'right' : 'wrong') + '">' + icon(right ? 'check' : 'close') + (right ? 'Correct' : 'Not quite') + '</span>' + esc(q.q) + '</p>' +
+          (right ? '' : '<p class="small"><span class="muted">Your answer:</span> ' + esc(q.options[a].text) + '</p>') +
+          '<p class="small"><span class="muted">Correct answer:</span> ' + esc(q.options[q.answer].text) + '</p>' +
+          '<p class="small">' + esc(q.options[q.answer].why) + '</p></li>';
+      }).join('');
+      return '<div class="kc-stage"><div class="kc-result"><p class="micro muted">Your result</p><p class="kc-score" id="kc-score" tabindex="-1"><strong>' + got + '/' + n + '</strong><span class="sr-only"> correct</span></p><p>' + esc(msg) + '</p></div>' +
+        '<h3 class="kc-rev-title">Review the answers</h3><ol class="kc-review">' + review + '</ol>' +
+        '<div class="btn-row"><button type="button" class="btn" data-action="kc-retry" data-scenario="' + id + '">' + icon('replay') + 'Retry knowledge check</button></div></div>';
+    }
+    function paint(id, focusSel) {
+      var body = $('#kc-body');
+      if (!body || body.getAttribute('data-scenario') !== id) return;
+      var u = ui[id] || (ui[id] = derive(id));
+      body.innerHTML = u.mode === 'q' ? questionHTML(id, u.i) : u.mode === 'result' ? resultHTML(id) : introHTML(id);
+      if (focusSel) { var f = $(focusSel); if (f) f.focus(); }
+    }
+    return {
+      shell: shell,
+      statusText: statusText,
+      mount: function (id) { ui[id] = derive(id); sel[id] = undefined; paint(id); },
+      start: function (id) { ui[id] = { mode: 'q', i: 0 }; sel[id] = undefined; paint(id, '#kc-q-legend'); },
+      pick: function (id, k) { sel[id] = k; var h = $('#kc-hint'); if (h) h.textContent = ''; },
+      check: function (id) {
+        var u = ui[id]; if (!u || u.mode !== 'q') return;
+        var k = sel[id];
+        if (typeof k !== 'number') { var h = $('#kc-hint'); if (h) h.textContent = 'Choose one of the answers, then select Check answer.'; return; }
+        Store.update(function (s) {
+          var r = s.kc[id];
+          r.answers[u.i] = k; r.attempted = true; r.lastAt = Date.now();
+          r.allAnswered = r.answers.every(function (a) { return a !== null; });
+          if (r.allAnswered) {
+            r.score = DA.KNOWLEDGE_CHECKS[id].filter(function (x, j) { return r.answers[j] === x.answer; }).length;
+            r.completed = true; r.attempts += 1; r.completedAt = new Date().toISOString();
+          }
+        });
+        sel[id] = undefined;
+        paint(id, '#kc-fb'); // focus moves to "Correct" / "Not quite"; the explanation follows it
+      },
+      next: function (id) {
+        var u = ui[id]; if (!u) return;
+        if (u.i < qs(id).length - 1) { ui[id] = { mode: 'q', i: u.i + 1 }; paint(id, '#kc-q-legend'); }
+        else { ui[id] = { mode: 'result' }; paint(id, '#kc-score'); }
+      },
+      retry: function (id) {
+        Store.update(function (s) { var r = s.kc[id]; r.answers = DA.KNOWLEDGE_CHECKS[id].map(function () { return null; }); r.allAnswered = false; r.lastAt = Date.now(); });
+        KC.start(id);
+        announce('New try started. Question 1 of ' + qs(id).length + '.');
+      }
+    };
+  })();
 
   /* ===== TECHNOLOGY WORKSPACES (CP3 §7) ================================== */
   function wsState(id) { return Store.get().workspaces[id]; }
@@ -3672,17 +4008,17 @@ DA.PIPELINES = [
           (Store.available() ? '<p class="small muted">Saved in this browser on this device only.</p>' : '<p class="small" style="color:var(--human)">Progress cannot be saved in this browser. It will be lost when you close the page.</p>') + '</section>' +
         '<section aria-labelledby="sc-title"><h2 id="sc-title" style="margin-bottom:12px">Guided walkthroughs</h2><ul class="p-list">' + DA.SCENARIOS.map(function (sc) {
           var st = Progress.scenarioStatus(sc.id), s = Store.get().scenarios[sc.id];
-          return '<li><div class="p-row">' + icon('play', 'icon glyph') + '<span class="nm">' + esc(sc.num + '. ' + sc.title) + '<span class="sub">' + esc(sc.summary) + '</span></span><span class="right">' + statusChip(st) +
+          return '<li><div class="p-row">' + icon('play', 'icon glyph') + '<span class="nm">' + esc(sc.num + '. ' + sc.title) + '<span class="sub">' + esc(sc.summary) + '</span><span class="sub kc-status">' + icon('question') + 'Quick Knowledge Check: ' + esc(KC.statusText(sc.id)) + (s.completed ? ' · <a href="#/walk/' + sc.id + '/done?kc=1">Open<span class="sr-only"> the ' + esc(sc.title) + ' knowledge check</span></a>' : '') + '</span></span><span class="right">' + statusChip(st) +
             (s.step ? '<a class="btn btn-quiet" href="#/walk/' + sc.id + '/' + s.step + '">Resume<span class="sr-only"> ' + esc(sc.title) + '</span></a>' : '<a class="btn btn-quiet" href="#/walk/' + sc.id + '">' + (s.completed ? 'Replay' : 'Start') + '<span class="sr-only"> ' + esc(sc.title) + '</span></a>') + '</span></div></li>';
         }).join('') + '</ul></section>' +
         '<section aria-labelledby="dst-title"><h2 id="dst-title" style="margin-bottom:4px">Destinations</h2><p class="small muted" style="margin-bottom:12px">"Completed" means its guided walkthrough is finished' + (CFG.scenarioCompletesDestination ? ' (provisional rule)' : '') + '. "Explored" means you marked it yourself.</p><ul class="p-list">' + destOrder.map(function (id) {
           var d = DEST[id], st = Progress.destStatus(id);
           return '<li><div class="p-row" style="--row-accent:' + accentVar(d) + '">' + icon(d.glyph, 'icon glyph') + '<span class="nm">' + esc(d.name) + '<span class="sub">' + (d.adv ? 'Advanced · off the normal route' : (id === 'uat' || id === 'prod') ? 'Step 6 · separate pipeline' : 'Step ' + d.num) + (CFG.countedDestinations.indexOf(id) < 0 ? ' · not counted' : '') + '</span></span><span class="right">' + statusChip(st) + '<a class="btn btn-quiet" href="' + destHref(id) + '">Open<span class="sr-only"> ' + esc(d.name) + '</span></a></span></div></li>';
         }).join('') + '</ul></section>' +
-        '<section aria-labelledby="bd-title"><h2 id="bd-title" style="margin-bottom:12px">Badges</h2><div class="badges">' + DA.BADGES.map(badgeHTML).join('') + '</div><p class="small muted" style="margin-top:8px">Badges recognise learning activity only. No points, scores or leaderboards. Once a badge is earned you can claim a personalised copy to keep: it is created in this browser, and nothing is sent anywhere.</p></section>' +
+        '<section aria-labelledby="bd-title"><h2 id="bd-title" style="margin-bottom:12px">Badges</h2><div class="badges">' + DA.BADGES.map(badgeHTML).join('') + '</div><p class="small muted" style="margin-top:8px">Badges recognise learning activity only. No points or leaderboards, and Quick Knowledge Check scores never affect badges. Once a badge is earned you can claim a personalised copy to keep: it is created in this browser, and nothing is sent anywhere.</p></section>' +
         moreDetails('Decisions still open with the project owner', '<p class="small">These are shown with provisional rules until confirmed.</p>' + bullets(DA.OUTSTANDING.map(function (o) { return o.text; }))) +
         '<section class="card stack" aria-labelledby="sim-reset-title"><h2 id="sim-reset-title">Simulations</h2><p class="small">Put every workspace and the Deployment Control settings back to the example defaults. Your Academy progress is kept.</p><div class="btn-row"><button type="button" class="btn btn-quiet" data-action="ws-reset-all">' + icon('reset') + 'Reset all simulations</button></div></section>' +
-        '<section class="card stack danger-zone" aria-labelledby="rst-title"><h2 id="rst-title">Reset Academy progress</h2><p class="small">Clears walkthrough completion, explored destinations, badges and badge claims, your saved name, saved positions and simulation choices in this browser. It cannot be undone.</p><div class="btn-row"><button type="button" class="btn btn-danger-outline" data-action="progress-reset">' + icon('reset') + 'Reset Academy progress…</button></div></section>' +
+        '<section class="card stack danger-zone" aria-labelledby="rst-title"><h2 id="rst-title">Reset Academy progress</h2><p class="small">Clears walkthrough completion, explored destinations, badges and badge claims, Quick Knowledge Check results, your saved name, saved positions and simulation choices in this browser. It cannot be undone.</p><div class="btn-row"><button type="button" class="btn btn-danger-outline" data-action="progress-reset">' + icon('reset') + 'Reset Academy progress…</button></div></section>' +
       '</div></section>';
     return { title: 'My Progress', nav: 'progress', html: html };
   };
@@ -4496,6 +4832,11 @@ DA.PIPELINES = [
       go('#/walk/' + id + '/done');
       announce(SCEN[id].title + ' walkthrough complete.' + (was ? '' : ' Badge earned.'));
     },
+    'kc-start': function (el) { KC.start(el.getAttribute('data-scenario')); },
+    'kc-pick': function (el) { KC.pick(el.getAttribute('data-scenario'), parseInt(el.value, 10)); },
+    'kc-check': function (el) { KC.check(el.getAttribute('data-scenario')); },
+    'kc-next': function (el) { KC.next(el.getAttribute('data-scenario')); },
+    'kc-retry': function (el) { KC.retry(el.getAttribute('data-scenario')); },
     'walk-pause': function (el) {
       var id = el.getAttribute('data-scenario'), n = Store.get().scenarios[id].step;
       announce('Walkthrough paused at step ' + n + '. Resume any time from the walkthrough, its destination or My Progress.');
@@ -4549,7 +4890,7 @@ DA.PIPELINES = [
     'sim-comp': function (el) { if (Sim) Sim.setComp(el.getAttribute('data-comp'), el.checked); },
     'progress-reset': function () {
       Dialog.open({ title: 'Reset Academy progress?', danger: true, confirm: 'Reset progress',
-        body: '<p>This clears walkthrough completion, explored destinations, badges and badge claims (including their references and your saved name), your saved place and all simulation choices in this browser. Badge files you have already downloaded are not affected.</p><p>It cannot be undone. The briefing and the tour will not be shown again automatically, and you can still take the tour from the header.</p>' }).then(function (ok) {
+        body: '<p>This clears walkthrough completion, explored destinations, badges and badge claims (including their references and your saved name), Quick Knowledge Check results, your saved place and all simulation choices in this browser. Badge files you have already downloaded are not affected.</p><p>It cannot be undone. The briefing and the tour will not be shown again automatically, and you can still take the tour from the header.</p>' }).then(function (ok) {
         if (!ok) return;
         Store.resetProgress();
         mapState.selected = null;

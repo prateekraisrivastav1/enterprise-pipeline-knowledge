@@ -127,3 +127,17 @@ Branch: `claude/project-thread-br1k9k`. Requested by the project owner after rev
 **Testing.** New `tests/onboarding-tour.js` (83 checks, all pass); `tests/functional-flows.js` updated for the new first visit (49 checks, all pass); `tests/smoke-routes.js` passes at eight widths. Accessibility tree checked through Chromium's CDP: only the dialog is exposed while the tour is open. Not tested: a real screen reader, Safari and Firefox, and real touch devices.
 
 **Technical review of tour wording.** The Technical Reviewer confirmed that UAT/PROD separation and the descriptions of PR validation, post-merge packaging and the separately started PROD release are accurate against the YAML. Three minor wording corrections were applied: Deployment Control (preparation is part of the run), DECISION / APPROVAL (no approver is named; to confirm with the team) and UAT (a successful run is not testing, acceptance or sign-off).
+
+## Enhancement: Quick Knowledge Checks (8 December 2026)
+
+Branch: `claude/project-thread-mnxd4p`. Requested by the project owner. Not owner-approved until reviewed.
+
+**What it is.** After the recap on each finished walkthrough's end screen, a "Quick Knowledge Check" section with three questions (`DA.KNOWLEDGE_CHECKS`; `KC` module in the application script). One question at a time, native radio options, Check answer, immediate "Correct" / "Not quite" feedback with the reason (and, when wrong, the correct answer and its reason), Next question, then a final score such as 2/3 with a review of all three answers and a Retry action. No timer, no negative marking, unlimited retries.
+
+**State.** A new `kc` object inside the existing versioned record (`deploymentAcademy.state.v2`), one record per walkthrough: `attempted`, `completed` (any attempt finished), `score` (latest finished attempt), `allAnswered` (latest attempt), `answers` (checked answers in the latest attempt, so a reload resumes or shows the review), `attempts`, `completedAt`, `lastAt`. Additive, so older records load normally; malformed values are discarded. Merged across tabs by latest activity. Cleared by the Academy progress reset. Not read by `Progress`, badges or the debrief.
+
+**Where it shows.** The walkthrough end screen (only once the walkthrough is complete; completion is still recorded by Finish, before any question), and a status line per walkthrough in My Progress ("Not tried yet", "In progress", "Latest score 2/3") linking to the check.
+
+**Technical review.** The Technical Reviewer checked all nine questions against `azure-pipeline-CI.yaml`, `actuarial-it-CI.yaml`, `actuarial-it-uat.yaml` and `actuarial-it-prod.yaml`: every marked answer is the only correct option, and no question presents PR validation as deployment, UAT testing as a pipeline stage or PROD as following UAT. Four minor wording corrections were applied (UAT "normally" starts after packaging; UAT starts when packaging finishes, not when the bundle is stored; dry run only still downloads and tags bundles; the Snowflake dry run runs only if there are Snowflake changes).
+
+**Testing.** New `tests/knowledge-check.js` (all checks pass). `tests/functional-flows.js`, `tests/badge-claims.js`, `tests/onboarding-tour.js` and `tests/smoke-routes.js` still pass. Not tested: a real screen reader, Safari and Firefox, and real touch devices.

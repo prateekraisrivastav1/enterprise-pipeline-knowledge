@@ -32,3 +32,11 @@ They need Node.js and Playwright with a Chromium browser available locally.
   reset, and layouts at 1440, 768, 375 and 320 px. Set `SHOTS=<folder>` to keep
   screenshots and the generated PDFs. The UTF-8 locale only keeps non-ASCII
   characters in headless Chromium's suggested download filenames.
+- `node tests/knowledge-check.js` checks the Quick Knowledge Checks at the end
+  of all three walkthroughs: correct and incorrect answers, feedback and the
+  correct-answer explanation, the empty-check hint, the final score and review,
+  unlimited retries (including 0/3), reload persistence mid-attempt and after
+  finishing, walkthrough completion without answering or without a perfect
+  score, no effect on badges or the 50/50 progress formula, the My Progress
+  status line, Academy reset, malformed stored data, keyboard-only use, and
+  layouts at 1440, 768, 375 and 320 px. Set `SHOTS=<folder>` for screenshots.

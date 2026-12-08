@@ -200,7 +200,7 @@ A separate screen using a **hybrid** style: Mission Control styling on a clean, 
 - **One shared explanation for everyone.** No role tabs and no separate role-based routes. Describe what the pipeline does and what a person may need to do, without assigning unverified responsibilities to job titles.
 - Guided but open; short and focused (a main lesson is roughly 2–3 minutes); purpose first; show, then explain; safe simulation; accuracy over simplification.
 - Every screen helps answer: **What is happening? Why is it happening? What does it mean for me? What happens next?**
-- **No quizzes, tests, knowledge checks, points, leaderboards or competitive scoring.** Reinforce learning with recaps, a record of steps performed and the Mission Debrief.
+- **No quizzes, tests, points, leaderboards or competitive scoring.** Reinforce learning with recaps, a record of steps performed and the Mission Debrief. The one owner-approved exception is the optional **Quick Knowledge Check** at the end of each guided walkthrough (§12.1).
 
 ### 7.2 Central story
 
@@ -352,6 +352,8 @@ Raise these with the project owner before implementing the affected area. Do not
 - **Persistent navigation** is approved as `MISSION MAP | ARCHITECTURE | PIPELINE CATALOGUE | MY PROGRESS` (§6.1).
 - **Activity labels and colours** are agreed: AUTOMATED (azure), HUMAN ACTION (amber), DECISION / APPROVAL (violet), OUTCOME (teal). Keep them distinct from environment identity with explicit labels and icons (§7.4, §10).
 - **Recovery & Incident Control vs the Pipeline Simulator** are not contradictory. The Recovery & Incident Control learning destination may explain failure, partial deployment and recovery concepts. The Pipeline Simulator remains restricted to successful simulated runs, including the successful run of the PROD revert pipeline.
+
+- **Quick Knowledge Checks** (requested by the project owner, 8 December 2026). Each of the three guided walkthroughs ends, after its recap, with a "Quick Knowledge Check": three beginner-friendly multiple-choice questions (three options, one correct) based only on that walkthrough's content and verified pipeline behaviour, one question at a time with Check answer, an explanation for every answer, a final score (for example 2/3), unlimited retries, no timer and no negative marking. It is practice only: it is tracked separately (attempted, completed, latest score, all answered) and never changes walkthrough completion, badges, graduation or the 50/50 progress calculation. Questions must be validated by the Technical Reviewer against the YAML.
 
 ### 12.2 Still open
 
