@@ -484,6 +484,10 @@ details.legend > summary .sum-sub { font-weight: var(--fw-regular); color: var(-
 .lane-recovery { border: 2px dashed var(--muted); background: rgba(148,163,184,.04); margin-top: var(--s5); --lane-col: var(--muted); }
 .lane-recovery .lane-head h2 { color: var(--text-strong); }
 .lane-recovery .lane-head h2 .icon { color: var(--human); }
+/* Infrastructure (Terraform) route: separate from the application lanes */
+.lane-infra { border: 2px dashed rgba(56,189,248,.55); background: rgba(56,189,248,.03); margin-top: var(--s5); --lane-col: var(--accent); }
+.lane-infra .lane-head h2 { color: var(--text-strong); }
+.lane-infra .lane-head h2 .icon { color: var(--accent); }
 .subrow-label { font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: var(--fw-semibold); margin: var(--s2) 0 var(--s3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .subrow-label .chip { text-transform: none; letter-spacing: 0; }
 .flow-row { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--s3); }
@@ -507,11 +511,13 @@ details.legend > summary .sum-sub { font-weight: var(--fw-regular); color: var(-
 .arch[data-filter="shared"] .stage[data-route="shared"],
 .arch[data-filter="uat"] .stage[data-route="uat"],
 .arch[data-filter="prod"] .stage[data-route="prod"],
-.arch[data-filter="recovery"] .stage[data-route="recovery"] { opacity: 1; box-shadow: 0 0 0 1px var(--lane-col); }
+.arch[data-filter="recovery"] .stage[data-route="recovery"],
+.arch[data-filter="infra"] .stage[data-route="infra"] { opacity: 1; box-shadow: 0 0 0 1px var(--lane-col); }
 .arch[data-filter="shared"] .stage[data-route="shared"] .st-title,
 .arch[data-filter="uat"] .stage[data-route="uat"] .st-title,
 .arch[data-filter="prod"] .stage[data-route="prod"] .st-title,
-.arch[data-filter="recovery"] .stage[data-route="recovery"] .st-title { color: var(--text-strong); }
+.arch[data-filter="recovery"] .stage[data-route="recovery"] .st-title,
+.arch[data-filter="infra"] .stage[data-route="infra"] .st-title { color: var(--text-strong); }
 .fork { position: relative; height: 72px; margin: 0 var(--s4); }
 .fork-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .fork-labels { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
@@ -1169,12 +1175,16 @@ DA.CONFIRM = {
   whoRuns: 'Who is authorised to run the UAT, PROD and revert pipelines manually.',
   sucIssues: 'What "succeeded with issues" means for each component.',
   ciName: 'The registered name of the upstream CI pipeline. The UAT file watches a pipeline called `actuarial-it-snowflake-CI`; the packaging file is `actuarial-it-CI.yaml`.',
-  manualUat: 'How a manual UAT run chooses which story and PR to deploy. The UAT pipeline has no story input; it always reads them from the CI run it is linked to.',
+  manualUat: 'When the team uses a manual UAT run, and who decides to use its story and PR overrides or file exclusions. The pipeline accepts them on manual runs; the team\'s process for using them is not in the sources.',
   policyOrder: 'Whether the team\'s release policy requires a UAT deployment before a PROD release. The pipeline files do not link the two.',
   manualDrop: 'Who removes objects that a change newly created, since the revert pipeline cannot. The pipeline only logs that a manual DROP is needed.',
   prReview: 'PR review rules (who reviews and how many approvals a PR needs).',
   mergeBlock: 'Whether failed PR checks block a merge. The runbook says they do; that is a repository setting, not part of the pipeline file.',
-  revertEnv: 'Whether the approval checks on the PROD environment also apply to the revert pipeline\'s deployment, and who approves it.'
+  revertEnv: 'Whether the approval checks on the PROD environment also apply to the revert pipeline\'s deployment, and who approves it.',
+  schedule: 'Who may set a scheduled deployment time for a PROD release, and whether US Eastern (America/New_York) is the intended reference time for the team.',
+  replOwner: 'Who maintains the environment replacement files (`uat-replacements.json`, `prod-replacements.json`) and how a change to them is reviewed.',
+  revertRepl: 'Whether the revert pipeline is meant to apply `prod-replacements.json`. Today it does not, so PROD-specific values set by those rules are not restored by a revert.',
+  infraChecks: 'Which approval checks exist on the DEV and PROD environments used by the infrastructure (Terraform) pipeline, and which branches are meant to trigger its CI.'
 };
 
 /* ----- First-visit Mission Briefing (CP5 §4) ---------------------------- */
@@ -1263,7 +1273,7 @@ DA.DESTINATIONS = [
     technical: [
       'The delivery process is defined by Azure DevOps pipeline YAML files. Where the runbook and the YAML differ, the Academy follows the YAML.',
       'Normal delivery route: `azure-pipeline-CI.yaml` (PR validation), `actuarial-it-CI.yaml` (post-merge packaging), `actuarial-it-uat.yaml` (UAT) and `actuarial-it-prod.yaml` (PROD).',
-      'Separate recovery path: `actuarial-it-prod-revert.yaml`. Four further files are utilities or test pipelines; see the Pipeline Catalogue.'
+      'Separate recovery path: `actuarial-it-prod-revert.yaml`. Four further files are utilities or test pipelines, and two more (`snowflake-aura-storage-integration-CI.yaml` and `snowflake-aura-storage-integration-CD.yaml`) deliver Terraform infrastructure on their own, separate route. All eleven are in the Pipeline Catalogue.'
     ],
     source: 'Pipeline YAML set · runbook',
     explore: 'keys',
@@ -1278,12 +1288,13 @@ DA.DESTINATIONS = [
     simple: [
       'The change updates a [[snowflake]] view, a [[js7]] workflow, a [[powerbi|Power BI]] report and a [[data-files|data file]]. Each kind lives in its own folder in the repository.',
       'The developer raises a [[pull-request]] asking to merge the branch into the [[main-branch]]. The runbook asks for the Jira story in the PR title, so later pipelines can tell which story the change belongs to.',
-      'Raising or merging a PR does not deploy anything to UAT or PROD.'
+      'Raising or merging a PR does not deploy anything to UAT or PROD.',
+      'Some changes also include a [[streamlit|Streamlit app]], the fifth kind of content the pipelines can deploy. This story does not, so you will see the Streamlit stages skipped later on.'
     ],
     technical: [
-      'Packaging only notices changes in four folders: `snowflake/`, `js7/`, `data/` and `pbi/` (the post-merge pipeline\'s path trigger).',
+      'Packaging only notices changes in four folders: `snowflake/`, `js7/`, `data/` and `pbi/` (the post-merge pipeline\'s path trigger). Streamlit apps live inside the Snowflake folder, under `snowflake/streamlit/`.',
       'Snowflake file names follow a convention that the PR checks enforce: `snowflake/<objectType>/<database>/<schema>/R__<type>_<db>.<schema>.<name>.sql`, with an `env` placeholder in the database name instead of dev, uat or prod. The fictional file here follows it.',
-      'After merge, the packaging pipeline reads the story from the merge commit message, falls back to the PR title, and uses `NO-JIRA` with a warning if it finds neither.'
+      'After merge, the packaging pipeline reads the story from the merge commit message, falls back to the PR title and then the PR\'s source branch name, and uses `NO-JIRA` with a warning if it finds none. Forms such as `AIST_1234` or `aist 1234` are accepted and written as `AIST-1234`.'
     ],
     source: 'azure-pipeline-CI.yaml · naming and folder checks · actuarial-it-CI.yaml · ExtractInfo · runbook (PR title)',
     explore: 'pr-card',
@@ -1296,19 +1307,21 @@ DA.DESTINATIONS = [
     purpose: 'Automated PR checks look at a proposed change before it is merged. They do not deploy or package anything.',
     story: '`PR-456` has just been raised against main. The PR validation pipeline starts on its own and checks the changed files.',
     simple: [
-      'When a PR to main is raised or updated, a pipeline runs automatic checks: file types, naming rules, folder layout, environment names in folders and file names, code-quality analysis and a security scan.',
+      'When a PR to main is raised or updated, a pipeline runs automatic checks: file types, naming rules, folder layout, environment names in folders and file names, Streamlit app checks, code-quality analysis and a security scan.',
       'Most checks look only at the files changed in the PR, and skip themselves when no relevant files changed.',
       'Passing these checks is not a deployment. Nothing reaches UAT or PROD, and no package is built at this stage.',
       'The runbook says a failed required check blocks the PR from merging. That is set up in the repository\'s settings, not in the pipeline file.'
     ],
     technical: [
       'Pipeline `azure-pipeline-CI.yaml`: `trigger: none`; `pr` trigger on `main`, with `README.md` excluded.',
-      'Steps in order: SonarQube prepare (shared template) · `Validate Changed JSON Files` · `Check File Types` · `Check Naming Convention` · `Check No Environment-Specific Folders` · `Check No Env Tokens In Filenames` · `Check Prefix Matches SQL Content` · `Check Folder Path Matches Schema` · SonarQube analyse and publish (shared template) · `Archive Files` · security scan (shared golden-bricks template).',
+      'Steps in order: SonarQube prepare (shared template) · `Validate Changed JSON Files` · `Check File Types` · `Check Naming Convention` · `Check No Environment-Specific Folders` · `Check No Env Tokens In Filenames` · `Check Prefix Matches SQL Content` · `Check Folder Path Matches Schema` · `Validate Streamlit Apps` · SonarQube analyse and publish (shared template) · `Archive Files` · security scan (shared golden-bricks template).',
+      'Streamlit files under `snowflake/streamlit/` are left out of the SQL naming and folder checks. `Validate Streamlit Apps` runs only when they change: a static check of folder layout, file types and sizes, secret-like content, hard-coded environment names and grants files. It does not connect to Snowflake.',
+      'Account-level storage-integration files (`R__integration_*.sql`) are allowed only in `snowflake/integrations/` and are checked here, but the UAT, PROD and revert pipelines do not deploy them.',
       '`Check No Environment-Specific Folders` scans folder names across the whole repository; the other checks look at the PR\'s changes.',
-      'The shared templates are not in the training pack, so the Academy describes them by name only. The archive step is not a release package.',
+      'The SonarQube and security-scan templates are shared templates that are not in the training pack, so the Academy describes them by name only. The archive step is not a release package.',
       'The Academy does not give a count of checks: the runbook\'s list differs from the YAML (see the discrepancy register).'
     ],
-    source: 'azure-pipeline-CI.yaml · lines 1–10, 56–654',
+    source: 'azure-pipeline-CI.yaml · triggers and validation steps, including Validate Streamlit Apps',
     explore: 'checks',
     confirm: ['mergeBlock'],
     next: [{ to: 'ci-artifact' }]
@@ -1328,9 +1341,10 @@ DA.DESTINATIONS = [
       '`actuarial-it-CI.yaml`: trigger on `main` for `snowflake/**`, `js7/**`, `data/**`, `pbi/**`; `pr: none`.',
       'Stages: `ExtractInfo` → `Snowflake` / `JS7` / `Scripts` / `PowerBI` (each only if that type changed) → `CloudsmithBundle` (runs on `succeededOrFailed()`). `Summary` runs with `always()` after the packaging stages, alongside the bundle stage; it prints the expected layout but does not confirm the upload.',
       'Bundle folders: `snowflake/`, `js7/`, `scripts/` (from the `data/` folder) and `powerbi/`, each with before-pr and after-pr content, plus `manifest.json` (`jiraStory`, `prNumber`, `ciBuildId`, `ciBuildNumber`, `commit`, `branch`, `createdUtc`).',
-      'The "before" content is used later only by the revert pipeline, and only for Snowflake.'
+      'If any file in a Streamlit app changes, the whole app folder (before and after) is packaged with the Snowflake content, because Streamlit deployment replaces an app as a whole. Deleting an app folder only produces a warning: the pipelines do not remove apps.',
+      'The "before" content is used later only by the revert pipeline, and only for Snowflake SQL files.'
     ],
-    source: 'actuarial-it-CI.yaml · lines 1–12, 38–581',
+    source: 'actuarial-it-CI.yaml · trigger, ExtractInfo, packaging stages, CloudsmithBundle',
     explore: 'package',
     scenario: 'package',
     confirm: [],
@@ -1343,21 +1357,25 @@ DA.DESTINATIONS = [
     story: 'The `AIST-1234-PR-456` bundle is stored. Two separate pipelines can read it later: the UAT pipeline and the PROD pipeline. Each has its own inputs and does its own preparation.',
     simple: [
       'Deployment Control is not a pipeline or a shared step. It is where you compare the inputs of two separate pipelines side by side.',
-      'The UAT pipeline usually starts automatically after post-merge packaging and uses its default settings. Its switches matter only when someone runs it manually.',
+      'The UAT pipeline usually starts automatically after post-merge packaging and uses its default settings. Its switches, and its options to name a story and PR or leave out files, matter only when someone runs it manually.',
       'The PROD pipeline is always started by a person, who gives a release number and the Jira stories to include.',
-      'Each pipeline prepares its own package: it downloads bundles from Cloudsmith, swaps DEV settings for that environment\'s settings, and sorts the Snowflake files into the order they must run.',
+      'Both pipelines can deploy five kinds of content: Snowflake, JS7, Data Files, Power BI and [[streamlit|Streamlit apps]]. Each has its own on/off switch, on by default.',
+      'Each pipeline prepares its own package: it downloads bundles from Cloudsmith, [[env-replacements|adjusts the package for its environment]], and sorts the Snowflake files into the order they must run.',
+      'The rules that adjust the package are kept in a settings file in the repository. They change what the files say, such as server names, paths and email recipients. They do not decide which components, stories or files are deployed, the order of the stages, or the approvals: those come from the run inputs, the pipeline\'s conditions and the package contents.',
       'Each then stops at an [[approval-gate]] before deploying: the [[syst|SYST]] environment for UAT, the PROD environment for PROD.'
     ],
     technical: [
-      'UAT inputs (`actuarial-it-uat.yaml`), used on manual runs: `deploySnowflake`, `deployJS7`, `deployDataFiles`, `deployPowerBIReports` (all `true`), `deployJS7CalendarsAndSchedules` (`false`), `combineAllPRsForStory` (`false`). There is no story, PR, release, exclusion or dry-run input: story and PR come from the linked CI run.',
-      'PROD inputs (`actuarial-it-prod.yaml`): `releaseNumber` (required), `jiraStories` (comma-separated, each `AIST-` followed by digits), the same four switches (`true`), `deployJS7CalendarsAndSchedules` (`false`), `dryRunOnly` (`false`), `filesToExclude` (comma-separated filename patterns).',
+      'UAT inputs (`actuarial-it-uat.yaml`), used on manual runs: `deploySnowflake`, `deployStreamlit`, `deployJS7`, `deployDataFiles`, `deployPowerBIReports` (all `true`), `deployJS7CalendarsAndSchedules` (`false`), `combineAllPRsForStory` (`false`), and three manual-run-only inputs: `jiraStoryOverride` and `prNumberOverride` (blank) and `excludeFiles` (`none`). There is no release or dry-run input. Automatic runs take the story and PR from the linked CI run and exclude nothing.',
+      'PROD inputs (`actuarial-it-prod.yaml`): `releaseNumber` (required), `jiraStories` (comma-separated, each `AIST-` followed by digits), the same five component switches (`true`), `deployJS7CalendarsAndSchedules` (`false`), `dryRunOnly` (`false`), `scheduledDeployTime` (optional, US Eastern), `filesToExclude` (comma-separated filename patterns).',
+      'UAT environment rules: `PrepareUAT` runs the shared `apply_environment_replacements.py` script with `uat-replacements.json`, read from the repository at run time. The file holds every DEV → UAT replacement and rename rule. If it is missing or invalid, the preparation step fails.',
+      'PROD environment rules: `PreparePROD` first applies the built-in DEV → PROD transformation written in the pipeline file, then runs the same script with `prod-replacements.json` for additional rules. If that file is missing, the step is skipped and the run continues without the additional rules.',
       'UAT downloads bundles and tags them `devx_SYST-<date>`; PROD downloads every bundle for the listed stories and tags them `devx_PROD-<date>`, even on a dry-run-only run.',
       'The Snowflake dry run and the approval gate do not depend on the component switches. Switching every component off still gives a dry run (if Snowflake content exists) and an approval gate, followed by no deployment.',
-      'The `filesToExclude` label says "comma/semicolon-separated", but the pipeline splits on commas only (discrepancy register item g).'
+      'Exclusions work differently. UAT `excludeFiles` (manual runs only) accepts commas, semicolons or new lines, matches a file name or path, and is applied after the package has been adjusted and renamed for UAT. PROD `filesToExclude` splits on commas only, matches file names only, and is applied while bundles are combined; its label also mentions semicolons (discrepancy register item g).'
     ],
-    source: 'actuarial-it-uat.yaml · lines 22–54, 112–563 · actuarial-it-prod.yaml · lines 4–48, 76–852',
+    source: 'actuarial-it-uat.yaml · parameters, PrepareUAT · actuarial-it-prod.yaml · parameters, PreparePROD · uat-replacements.json · prod-replacements.json · apply_environment_replacements.py',
     explore: 'inputs',
-    confirm: ['manualUat', 'whoRuns', 'approvers', 'policyOrder'],
+    confirm: ['manualUat', 'whoRuns', 'approvers', 'policyOrder', 'replOwner'],
     next: [{ to: 'uat', peer: true }, { to: 'prod', peer: true }]
   },
   {
@@ -1367,20 +1385,22 @@ DA.DESTINATIONS = [
     startLine: 'Starts automatically after post-merge packaging (or a manual run)',
     story: 'Post-merge packaging for `AIST-1234-PR-456` has finished. The UAT pipeline starts automatically and picks up that bundle.',
     simple: [
-      'The UAT pipeline reads the story and PR from the packaging run that triggered it, downloads that bundle, and swaps DEV settings for UAT settings.',
-      'If the package has Snowflake content, it runs a Snowflake [[dry-run]] first. That checks the Snowflake changes only.',
+      'The UAT pipeline reads the story and PR from the packaging run that triggered it, downloads that bundle, and adjusts it for UAT using the rules in a settings file kept in the repository (`uat-replacements.json`).',
+      'If the package has Snowflake content, it runs a Snowflake [[dry-run]] first. That checks the Snowflake changes only, not JS7, Data Files, Power BI or Streamlit.',
       'Then it waits at an approval gate in the Azure DevOps environment called [[syst|SYST]]. Who can approve is set up outside the pipeline files.',
-      'After approval it deploys each component that has content and is switched on, side by side, and publishes a summary table of each component\'s result.',
+      'After approval it deploys each component that has content and is switched on. Snowflake, JS7, Data Files and Power BI run side by side; [[streamlit|Streamlit apps]] wait until the Snowflake deployment has finished. A summary table lists each component\'s result.',
+      'Someone can also run it manually. A manual run can name a story and PR, and leave out specific files. Automatic runs always use the triggering story and PR, with nothing left out.',
       'A successful run means the deployment steps worked. It does not mean the change has been tested or accepted. UAT testing and sign-off are separate team activities.'
     ],
     technical: [
-      '`actuarial-it-uat.yaml`: `trigger: none`, `pr: none`; pipeline-resource trigger when `actuarial-it-snowflake-CI` completes on `main`. A comment says the parameters are for manual runs.',
-      'Stages: `Resolve` → `PrepareUAT` → `DryRun` (only if Snowflake content) → `ApproveDeployment` (deployment job on environment `SYST`) → `DeploySnowflake` / `DeployJS7` / `DeployDataFiles` / `DeployPowerBI` (each needs approval, content and its switch; they run in parallel) → `DeploymentSummary` (`succeededOrFailed()`).',
-      'PrepareUAT uses only the triggering PR\'s bundle unless `combineAllPRsForStory` is on, when the latest PR wins per file. It skips `schema_` and `db_` files as "not deployed via pipeline".',
+      '`actuarial-it-uat.yaml`: `trigger: none`, `pr: none`; pipeline-resource trigger when `actuarial-it-snowflake-CI` completes on `main`. A comment says the parameters are for manual runs. Manual runs can also set `jiraStoryOverride`, `prNumberOverride` (numeric) and `excludeFiles`.',
+      'Stages: `Resolve` → `PrepareUAT` → `DryRun` (only if Snowflake content) → `ApproveDeployment` (deployment job on environment `SYST`) → `DeploySnowflake` / `DeployJS7` / `DeployDataFiles` / `DeployPowerBI` (each needs approval, content and its switch; they run in parallel) → `DeployStreamlit` (waits for `DeploySnowflake` to be Succeeded, SucceededWithIssues or Skipped; needs approval, Streamlit content and its switch) → `DeploymentSummary` (`succeededOrFailed()`).',
+      'PrepareUAT uses only the triggering PR\'s bundle unless `combineAllPRsForStory` is on, when the latest PR wins per file. It applies `uat-replacements.json` (the step fails if the file is missing), then any manual-run exclusions, then moves Streamlit apps into their own folder and checks them with a static validator, all before the approval gate. It skips `schema_`, `db_` and `R__integration_` files as "not deployed via pipeline".',
       'Snowflake deployment tracking and the partial-deployment warning happen inside `DeploySnowflake`, not in the summary. JS7 calendars and schedules are passed to the JS7 template as a flag, default `false`.',
+      'UAT publishes and parameterises Power BI reports but does not trigger a refresh (`refreshAfterPublish: false`). The PROD pipeline still refreshes after publishing.',
       'The summary\'s "Next steps" suggest verifying, checking logs and smoke tests if applicable. It does not record acceptance.'
     ],
-    source: 'actuarial-it-uat.yaml · lines 4–54, 70–1115',
+    source: 'actuarial-it-uat.yaml · parameters and all stages · uat-replacements.json · templates/streamlit-deploy.yaml',
     explore: 'uat-strip',
     scenario: 'uat',
     confirm: ['uatAcceptance', 'approvers', 'ciName', 'manualUat', 'sucIssues'],
@@ -1394,24 +1414,27 @@ DA.DESTINATIONS = [
     story: 'The team decides to release `AIST-1234` to production, and someone starts the PROD pipeline by hand. Nothing links this run to a UAT run: the pipeline reads the stored bundles from Cloudsmith.',
     simple: [
       'The person starting the run gives a [[release-number]] and the Jira stories to include. The pipeline checks these first.',
-      'It downloads every bundle for those stories and combines them so each file comes from the latest PR. Any [[exclusion|excluded files]] are left out while the bundles are combined. Then it applies production settings.',
+      'It downloads every bundle for those stories and combines them so each file comes from the latest PR. Any [[exclusion|excluded files]] are left out while the bundles are combined. Then it [[env-replacements|adjusts the package for production]]: first the pipeline\'s built-in DEV → PROD changes, then additional rules from `prod-replacements.json`. Any Streamlit apps are checked before approval.',
       'It runs a Snowflake dry run if there is Snowflake content, then waits at an approval gate in the PROD environment.',
-      'After approval it deploys the enabled components. For components that deployed successfully, it copies their files to the prod branch and, if anything changed, tags the release.',
-      'A **dry run only** option prepares the release and runs the Snowflake dry run (if relevant), then stops before approval and deployment. It is not a trial run of JS7, Data Files or Power BI.'
+      'If the person starting the run gave a [[scheduled-hold|scheduled deployment time]], the run then waits until that time (US Eastern). Without one, deployment starts straight after approval. The hold changes when deployment happens, not what is deployed, and it is not an approval.',
+      'It deploys the enabled components: Snowflake, JS7, Data Files and Power BI side by side, then [[streamlit|Streamlit apps]] once Snowflake has finished. For components that deployed successfully, including Streamlit apps, it copies their files to the prod branch and, if anything changed, tags the release.',
+      'A **dry run only** option prepares the release and runs the Snowflake dry run (if relevant), then stops before approval and deployment. It is not a trial run of JS7, Data Files, Power BI or Streamlit.'
     ],
     technical: [
       '`actuarial-it-prod.yaml`: manual only (`trigger: none`, `pr: none`, no pipeline resource).',
       '`Resolve` validates inputs: release number required and must start with a letter or number (then letters, numbers, `.`, `_`, `-`); stories must be `AIST-` followed by digits; at least one; duplicates removed.',
-      '`PreparePROD` downloads every bundle for the stories and tags them `devx_PROD-<date>`, consolidates them (highest PR number wins per file), removes excluded files during consolidation, transforms DEV → PROD, applies `prod-replacements.json`, sorts Snowflake files and detects component types.',
-      '`DryRun` runs only if Snowflake content exists. `ApproveDeployment` is a deployment job on environment `PROD`, skipped when `dryRunOnly` is true. The four deploy stages need approval, not dry-run-only, content and their switch; Snowflake also needs the dry run to have succeeded.',
-      '`MergeToProd` runs if preparation did not fail, `dryRunOnly` is false and at least one deploy stage `Succeeded` or `SucceededWithIssues`. It commits only those components\' files to `prod` and, only if there are changes, tags `release/<releaseNumber>`, replacing an existing tag of that name.',
+      '`PreparePROD` downloads every bundle for the stories and tags them `devx_PROD-<date>`, consolidates them (highest PR number wins per file; for Streamlit, the latest PR\'s copy of each whole app), removes excluded files during consolidation, transforms DEV → PROD with the built-in rules, applies `prod-replacements.json` through `apply_environment_replacements.py` (skipped if the file is missing), validates any Streamlit apps, sorts Snowflake files (skipping `schema_`, `db_` and `R__integration_` files) and detects component types.',
+      'The current `prod-replacements.json` includes three rules that change Snowflake SQL content (notification recipients, a notification integration and a storage location), alongside rules for paths in data and JS7 files. The Academy never shows the real values.',
+      '`DryRun` runs only if Snowflake content exists. `ApproveDeployment` is a deployment job on environment `PROD`, skipped when `dryRunOnly` is true. The five deploy stages need approval, not dry-run-only, content and their switch; Snowflake also needs the dry run to have succeeded, and `DeployStreamlit` also waits for `DeploySnowflake` (Succeeded, SucceededWithIssues or Skipped).',
+      '`scheduledDeployTime` (optional, `yyyy-MM-dd HH:mm`, America/New_York): after `ApprovePROD`, the jobs `CalcDelay` and `WaitForWindow` inside `ApproveDeployment` wait until that time. A blank or past time means no wait; a badly formatted time fails the stage after approval. The deploy stages wait because they need `ApproveDeployment` to succeed.',
+      '`MergeToProd` runs if preparation did not fail, `dryRunOnly` is false and at least one of the five deploy stages `Succeeded` or `SucceededWithIssues`. It commits only those components\' files to `prod` (Streamlit app folders only if `DeployStreamlit` succeeded) and, only if there are changes, tags `release/<releaseNumber>`, replacing an existing tag of that name.',
       'There is no deployment summary stage in the PROD pipeline. A log line prints "Approved by" with the run requester\'s name; it is not evidence of who approved.',
       'Runbook: the Release Manager reviews dry-run results at the PROD approval. The actual policy is to confirm with the team.'
     ],
-    source: 'actuarial-it-prod.yaml · lines 4–48, 76–1438',
+    source: 'actuarial-it-prod.yaml · parameters and all stages · prod-replacements.json · templates/streamlit-deploy.yaml',
     explore: 'prod-strip',
     scenario: 'prod',
-    confirm: ['approvers', 'whoRuns', 'policyOrder', 'sucIssues'],
+    confirm: ['approvers', 'whoRuns', 'policyOrder', 'schedule', 'sucIssues'],
     next: [{ to: 'uat', peer: true, note: 'A separate pipeline, not a step of this one' }, { to: 'debrief', peer: true }]
   },
   {
@@ -1422,7 +1445,8 @@ DA.DESTINATIONS = [
     simple: [
       'Each pipeline stage has its own result. A stage can succeed, fail, be skipped, succeed with issues, or leave a [[partial-deployment]].',
       'There is a separate [[revert]] pipeline. It puts back earlier versions of some Snowflake objects, using the "before" content from a story\'s bundles.',
-      'It is not a universal rollback. Its header says it only works for repeatable (`R__`) Snowflake scripts, not versioned (`V__`) migrations. It does not touch JS7, Data Files or Power BI, and it cannot remove objects that a change newly created.',
+      'It is not a universal rollback. Its header says it only works for repeatable (`R__`) Snowflake scripts, not versioned (`V__`) migrations. It does not touch JS7, Data Files, Power BI or Streamlit apps, and it cannot remove objects that a change newly created.',
+      'It does not restore every production setting either. It applies its own built-in DEV → PROD changes, but not the additional rules in `prod-replacements.json`, so values those rules set (for example in some Snowflake SQL) are not restored by a revert.',
       'By default it only does a dry run. Even then, it marks the downloaded bundles as fetched for PROD.',
       'If you suspect a production problem: stop. Do not retry or revert on your own. Follow the team\'s support and escalation process.'
     ],
@@ -1430,11 +1454,12 @@ DA.DESTINATIONS = [
       '`actuarial-it-prod-revert.yaml`: manual only. Inputs: `jiraStory` (required), `prNumber` (blank uses the first PR\'s before-pr and the last PR\'s after-pr; the file header calls this the state before the story, but the first PR\'s before-pr only holds files that PR changed, so files first changed by a later PR are reported as new), `revertScope` `SELECTED` (default) or `ALL` (all modified and removed files from the chosen before-pr), `filesToRevert`, `dryRunOnly` (default `true`).',
       'Stages: `Identify` (downloads the story\'s bundles, tags them `devx_PROD`, uses their Snowflake content, classifies files as modified, new or removed, and fails if none can be reverted) → `Prepare` (DEV → PROD transform and sort) → `DryRun` (on every run, including dry-run-only, once Identify and Prepare succeed) → `DeployRevert`.',
       '`DeployRevert` is a deployment job on environment `PROD`. It runs only if the dry run succeeded and `dryRunOnly` is false. It deploys with schemachange, records the revert in Snowflake and, if anything changed, updates the `prod` branch. It creates no tag.',
-      'The R__-only limit is stated in the pipeline\'s header comment; the code does not filter out V__ files. New files are reported as needing a manual DROP.'
+      'The R__-only limit is stated in the pipeline\'s header comment; the code does not filter out V__ files. New files are reported as needing a manual DROP.',
+      'Revert skips account-level storage-integration files (`R__integration_*`) as "not deployed via pipeline", does not handle Streamlit apps, and never reads `prod-replacements.json`: its transform uses only its own built-in subset of the PROD rules.'
     ],
     source: 'actuarial-it-prod-revert.yaml · lines 1–53, 81–867',
     explore: 'recovery',
-    confirm: ['support', 'whoRuns', 'manualDrop', 'revertEnv', 'sucIssues'],
+    confirm: ['support', 'whoRuns', 'manualDrop', 'revertEnv', 'revertRepl', 'sucIssues'],
     next: [{ href: '#/catalogue/prod-revert', label: 'Revert pipeline in the Pipeline Catalogue', note: 'A successful dry-run-only simulation' }]
   },
   {
@@ -1453,7 +1478,8 @@ DA.LANES = {
   shared: { label: 'Shared route', sub: 'Every change starts here. Packaging runs only when component files change.' },
   uat: { label: 'UAT pipeline', sub: 'Starts automatically after post-merge packaging (or a manual run)' },
   prod: { label: 'PROD pipeline', sub: 'Started by a person · not an automatic continuation of UAT' },
-  recovery: { label: 'Recovery (advanced)', sub: 'Separate manual pipeline · not part of the normal route · Snowflake only' }
+  recovery: { label: 'Recovery (advanced)', sub: 'Separate manual pipeline · not part of the normal route · Snowflake only' },
+  infra: { label: 'Infrastructure route (separate)', sub: 'Terraform CI, then CD to DEV and PROD in one run · not the application UAT/PROD release' }
 };
 DA.STAGES = [
   { id: 'change-pr', route: 'shared', group: 'before', act: 'human', label: 'Change & pull request',
@@ -1496,19 +1522,19 @@ DA.STAGES = [
   { id: 'uat-start', route: 'uat', act: 'auto', note: 'Or a manual run', label: 'UAT run starts',
     purpose: 'Starts the UAT pipeline when the upstream packaging run completes. People can also run it manually.',
     trigger: 'Pipeline-resource trigger on `actuarial-it-snowflake-CI`, branch `main`. No CI or PR trigger.',
-    inputs: 'Automatic runs use the defaults. Manual-run switches: four components on, JS7 calendars & schedules off, combine all PRs off. No story input.',
+    inputs: 'Automatic runs use the defaults: five components on, JS7 calendars & schedules off, combine all PRs off, no story or PR override, nothing excluded. A manual run can change the switches, name a story and PR, and list files to exclude.',
     outputs: 'A UAT pipeline run.', next: 'Find the story and PR.', source: '`actuarial-it-uat.yaml` · lines 4–54', confirm: 'manualUat' },
   { id: 'uat-resolve', route: 'uat', act: 'auto', label: 'Find story & PR',
-    purpose: 'Reads the Jira story and PR from the name of the CI run the UAT run is linked to.',
-    trigger: 'Start of the run.', inputs: 'The linked CI run.', outputs: 'Story and PR identifiers.', next: 'Prepare the UAT package.',
+    purpose: 'Reads the Jira story and PR from the name of the CI run the UAT run is linked to. On a manual run, a story or PR override wins when it is set.',
+    trigger: 'Start of the run.', inputs: 'The linked CI run, or the manual-run overrides.', outputs: 'Story and PR identifiers.', next: 'Prepare the UAT package.',
     source: '`actuarial-it-uat.yaml` · stage `Resolve`' },
   { id: 'uat-prepare', route: 'uat', act: 'auto', label: 'Prepare UAT package',
-    purpose: 'Downloads the bundle from Cloudsmith (tagging it `devx_SYST-<date>`), transforms DEV values to UAT, sorts Snowflake files and publishes a UAT deployment package.',
-    trigger: 'After Resolve.', inputs: 'The triggering PR\'s bundle, or all PRs for the story if "combine all PRs" is on (latest PR wins per file).',
+    purpose: 'Downloads the bundle from Cloudsmith (tagging it `devx_SYST-<date>`), adjusts it for UAT with the rules in `uat-replacements.json`, removes any manual-run exclusions, checks Streamlit apps, sorts Snowflake files and publishes a UAT deployment package.',
+    trigger: 'After Resolve.', inputs: 'The triggering PR\'s bundle, or all PRs for the story if "combine all PRs" is on (latest PR wins per file). The rules file `uat-replacements.json` from the repository; preparation fails without it.',
     outputs: 'A UAT deployment package and the component types it contains.', next: 'Snowflake dry run (if Snowflake content), then the approval gate.',
     source: '`actuarial-it-uat.yaml` · stage `PrepareUAT`' },
   { id: 'uat-dryrun', route: 'uat', act: 'auto', cond: 'Snowflake content', label: 'Snowflake dry run',
-    purpose: 'Runs a schemachange dry run for the Snowflake changes only. It does not test JS7, Data Files or Power BI, and it runs even if Snowflake deployment is switched off.',
+    purpose: 'Runs a schemachange dry run for the Snowflake changes only. It does not test JS7, Data Files, Power BI or Streamlit, and it runs even if Snowflake deployment is switched off.',
     trigger: 'Only if the package contains Snowflake content.', inputs: 'Sorted Snowflake files.', outputs: 'Dry-run result.', next: 'Approval gate.',
     source: '`actuarial-it-uat.yaml` · stage `DryRun`' },
   { id: 'uat-approve', route: 'uat', act: 'decision', label: 'Approval gate · SYST environment',
@@ -1516,10 +1542,10 @@ DA.STAGES = [
     trigger: 'After preparation and, if there was Snowflake content, a successful dry run. Does not depend on the component switches.',
     inputs: 'The prepared package and dry-run result.', outputs: 'When the gate passes, the deployment stages can run.', next: 'Component deployments.',
     source: '`actuarial-it-uat.yaml` · stage `ApproveDeployment` · deployment job on environment `SYST`', confirm: 'approvers' },
-  { id: 'uat-deploy', route: 'uat', act: 'auto', cond: 'content & switched on', note: 'Parallel', label: 'Deploy components to UAT',
-    purpose: 'Deploys Snowflake, JS7, Data Files and Power BI, each only if that content exists and its switch is on. They run side by side.',
-    trigger: 'After the approval gate.', inputs: 'The UAT package and the switches.', outputs: 'A separate result for each component.', next: 'Deployment summary.',
-    source: '`actuarial-it-uat.yaml` · stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`' },
+  { id: 'uat-deploy', route: 'uat', act: 'auto', cond: 'content & switched on', note: 'Streamlit after Snowflake', label: 'Deploy components to UAT',
+    purpose: 'Deploys Snowflake, JS7, Data Files and Power BI side by side, each only if that content exists and its switch is on. Streamlit apps deploy after the Snowflake stage has finished (succeeded or skipped). Power BI is published without a refresh in UAT.',
+    trigger: 'After the approval gate.', inputs: 'The UAT package and the five switches.', outputs: 'A separate result for each component.', next: 'Deployment summary.',
+    source: '`actuarial-it-uat.yaml` · stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`, then `DeployStreamlit`' },
   { id: 'uat-summary', route: 'uat', act: 'outcome', label: 'Deployment summary',
     purpose: 'Publishes a table of each component\'s result with the story, PR and run link. Success here is not UAT acceptance.',
     trigger: 'Runs on `succeededOrFailed()`.', inputs: 'Component results.', outputs: 'The summary and suggested next steps.',
@@ -1528,7 +1554,7 @@ DA.STAGES = [
   { id: 'prod-start', route: 'prod', act: 'human', label: 'Manual release run',
     purpose: 'A person starts a production release. It is not an automatic continuation of UAT.',
     trigger: 'Manual only (`trigger: none`, `pr: none`).',
-    inputs: 'Release number; Jira stories; four component switches (on); JS7 calendars & schedules (off); dry run only (off); files to exclude.',
+    inputs: 'Release number; Jira stories; five component switches (on); JS7 calendars & schedules (off); dry run only (off); scheduled deployment time (optional); files to exclude.',
     outputs: 'A PROD pipeline run.', next: 'Validate the inputs.', source: '`actuarial-it-prod.yaml` · lines 4–48', confirm: 'whoRuns' },
   { id: 'prod-validate', route: 'prod', act: 'auto', label: 'Validate inputs',
     purpose: 'Checks the release number and stories before anything is prepared.',
@@ -1536,26 +1562,31 @@ DA.STAGES = [
     outputs: 'A clean story list. Release number required and must start with a letter or number; stories are `AIST-` followed by digits; duplicates removed.',
     next: 'Prepare the PROD package.', source: '`actuarial-it-prod.yaml` · stage `Resolve`' },
   { id: 'prod-prepare', route: 'prod', act: 'auto', label: 'Prepare PROD package',
-    purpose: 'Downloads every bundle for the stories (tagging them `devx_PROD-<date>`), combines them so the latest PR wins per file, removes excluded files while combining, transforms DEV → PROD, applies `prod-replacements.json` and sorts Snowflake files.',
+    purpose: 'Downloads every bundle for the stories (tagging them `devx_PROD-<date>`), combines them so the latest PR wins per file, removes excluded files while combining, transforms DEV → PROD, applies `prod-replacements.json` (skipped if the file is missing), validates Streamlit apps and sorts Snowflake files.',
     trigger: 'After validation. Runs on dry-run-only runs too.', inputs: 'Bundles for each listed story; files to exclude.',
     outputs: 'A consolidated PROD deployment package.', next: 'Snowflake dry run (if Snowflake content), then the approval gate.',
     source: '`actuarial-it-prod.yaml` · stage `PreparePROD`' },
   { id: 'prod-dryrun', route: 'prod', act: 'auto', cond: 'Snowflake content', label: 'Snowflake dry run',
-    purpose: 'A dry run of the Snowflake changes only. It does not test JS7, Data Files or Power BI.',
+    purpose: 'A dry run of the Snowflake changes only. It does not test JS7, Data Files, Power BI or Streamlit.',
     trigger: 'Only if the package contains Snowflake content. Runs on dry-run-only runs too.', inputs: 'Sorted Snowflake files.',
     outputs: 'Dry-run result. With "dry run only" on, the run ends after this point.', next: 'Approval gate (unless dry run only).',
     source: '`actuarial-it-prod.yaml` · stage `DryRun`' },
   { id: 'prod-approve', route: 'prod', act: 'decision', note: 'Skipped if dry run only', label: 'Approval gate · PROD environment',
     purpose: 'The run waits at the Azure DevOps environment called PROD before deployment. Runbook: the Release Manager reviews the dry-run results.',
     trigger: 'After preparation and the dry run (if any). Skipped when `dryRunOnly` is true. Does not depend on the component switches.',
-    inputs: 'The prepared package and dry-run result.', outputs: 'When the gate passes, the deployment stages can run.', next: 'Component deployments.',
+    inputs: 'The prepared package and dry-run result.', outputs: 'When the gate passes, the deployment stages can run (after any scheduled hold).', next: 'Optional scheduled hold, then component deployments.',
     source: '`actuarial-it-prod.yaml` · stage `ApproveDeployment` · deployment job on environment `PROD`', confirm: 'approvers' },
-  { id: 'prod-deploy', route: 'prod', act: 'auto', cond: 'content & switched on', note: 'Parallel', label: 'Deploy components to PROD',
-    purpose: 'Deploys Snowflake, JS7, Data Files and Power BI, each only if that content exists and its switch is on. Snowflake also needs a successful dry run.',
-    trigger: 'After approval. Skipped when `dryRunOnly` is true.', inputs: 'The PROD package and the switches.', outputs: 'A separate result for each component.',
-    next: 'Merge to prod and tag (if conditions are met).', source: '`actuarial-it-prod.yaml` · stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`' },
+  { id: 'prod-hold', route: 'prod', act: 'auto', cond: 'a scheduled time is set', note: 'Optional', label: 'Scheduled hold',
+    purpose: 'If the person starting the run gave a scheduled deployment time, the run waits after approval until that time (US Eastern). It changes when deployment starts, not what is deployed, and it is not an approval.',
+    trigger: 'After the approval gate passes. Skipped when `dryRunOnly` is true. A blank time, or one already in the past, means no wait.',
+    inputs: '`scheduledDeployTime` (`yyyy-MM-dd HH:mm`, America/New_York).', outputs: 'The run continues at the scheduled time.', next: 'Component deployments.',
+    source: '`actuarial-it-prod.yaml` · stage `ApproveDeployment` · jobs `CalcDelay` and `WaitForWindow`', confirm: 'schedule' },
+  { id: 'prod-deploy', route: 'prod', act: 'auto', cond: 'content & switched on', note: 'Streamlit after Snowflake', label: 'Deploy components to PROD',
+    purpose: 'Deploys Snowflake, JS7, Data Files and Power BI side by side, then Streamlit apps once the Snowflake stage has finished, each only if that content exists and its switch is on. Snowflake also needs a successful dry run.',
+    trigger: 'After approval and any scheduled hold. Skipped when `dryRunOnly` is true.', inputs: 'The PROD package and the five switches.', outputs: 'A separate result for each component.',
+    next: 'Merge to prod and tag (if conditions are met).', source: '`actuarial-it-prod.yaml` · stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`, then `DeployStreamlit`' },
   { id: 'prod-merge', route: 'prod', act: 'auto', cond: '≥1 component succeeded', label: 'Merge to prod & tag',
-    purpose: 'Commits files only from components that Succeeded or SucceededWithIssues to the prod branch and, if anything changed, tags `release/<release number>`.',
+    purpose: 'Commits files only from components that Succeeded or SucceededWithIssues (including Streamlit apps) to the prod branch and, if anything changed, tags `release/<release number>`.',
     trigger: 'Only if preparation did not fail, `dryRunOnly` is false and at least one component succeeded.',
     inputs: 'Component results.', outputs: 'Updated prod branch and (if changed) the release tag. A tag does not mean every component succeeded.',
     next: 'If problems appear, follow the team\'s support and escalation process.', source: '`actuarial-it-prod.yaml` · stage `MergeToProd`' },
@@ -1565,12 +1596,12 @@ DA.STAGES = [
     trigger: 'Manual only.', inputs: 'Story, optional PR, scope, files to revert, dry run only (default on).', outputs: 'A revert run.', next: 'Identify files.',
     source: '`actuarial-it-prod-revert.yaml` · parameters', confirm: 'whoRuns' },
   { id: 'rev-identify', route: 'recovery', act: 'auto', label: 'Identify files',
-    purpose: 'Downloads the story\'s bundles (tagging them devx_PROD), uses their Snowflake content, compares before and after, and selects modified or removed files to revert.',
+    purpose: 'Downloads the story\'s bundles (tagging them devx_PROD), uses their Snowflake SQL content, compares before and after, and selects modified or removed files to revert. Streamlit apps and `R__integration_*` files are not included.',
     trigger: 'Start of the run.', inputs: 'Story, PR, scope and file list.', outputs: 'The files to revert. New files are listed as needing a manual DROP.',
     next: 'Prepare the revert package.', source: '`actuarial-it-prod-revert.yaml` · stage `Identify`', confirm: 'manualDrop' },
   { id: 'rev-prepare', route: 'recovery', act: 'auto', label: 'Prepare revert package',
-    purpose: 'Transforms DEV values to PROD and sorts the files.', trigger: 'After Identify.', inputs: 'Before-pr files.', outputs: 'A revert package.', next: 'Dry run.',
-    source: '`actuarial-it-prod-revert.yaml` · stage `Prepare`' },
+    purpose: 'Transforms DEV values to PROD with its own built-in rules and sorts the files. It does not apply `prod-replacements.json`, so it does not restore every PROD-specific value.', trigger: 'After Identify.', inputs: 'Before-pr files.', outputs: 'A revert package.', next: 'Dry run.',
+    source: '`actuarial-it-prod-revert.yaml` · stage `Prepare`', confirm: 'revertRepl' },
   { id: 'rev-dryrun', route: 'recovery', act: 'auto', label: 'Revert dry run',
     purpose: 'Validates the revert without deploying it. With "dry run only" (the default) the run ends here.',
     trigger: 'After Prepare.', inputs: 'The revert package.', outputs: 'Dry-run result.', next: 'Deploy revert, only if the dry run succeeded and dry run only is off.',
@@ -1578,7 +1609,28 @@ DA.STAGES = [
   { id: 'rev-deploy', route: 'recovery', act: 'auto', cond: 'not dry run only', label: 'Deploy revert to PROD',
     purpose: 'A deployment job on environment PROD that applies the revert, records it in Snowflake and, if anything changed, updates the prod branch. No tag.',
     trigger: 'Only if the dry run succeeded and `dryRunOnly` is false.', inputs: 'The revert package.', outputs: 'Reverted Snowflake objects in PROD.',
-    next: 'Follow the team\'s support and escalation process.', source: '`actuarial-it-prod-revert.yaml` · stage `DeployRevert`', confirm: 'revertEnv' }
+    next: 'Follow the team\'s support and escalation process.', source: '`actuarial-it-prod-revert.yaml` · stage `DeployRevert`', confirm: 'revertEnv' },
+
+  { id: 'infra-ci', route: 'infra', act: 'auto', note: 'Does not deploy', label: 'Infrastructure CI: validate & package',
+    purpose: 'Checks the Terraform infrastructure code\'s formatting and configuration, packages it and publishes it as a versioned artifact.',
+    trigger: 'A change to the infrastructure folders on main (the file also lists one feature branch). No pull-request trigger.',
+    inputs: 'Terraform code in the repository\'s infrastructure folder.', outputs: 'A versioned Terraform artifact.', next: 'The infrastructure CD pipeline starts automatically.',
+    source: '`snowflake-aura-storage-integration-CI.yaml` · stage `ValidateAndPublish`', confirm: 'infraChecks' },
+  { id: 'infra-dev', route: 'infra', act: 'auto', label: 'Apply to DEV',
+    purpose: 'Downloads the Terraform artifact, prepares the Terraform state and runs plan and apply against the DEV (non-production) environment.',
+    trigger: 'Starts automatically when the infrastructure CI run completes. Deployment job on the Azure DevOps environment `DEV`.',
+    inputs: 'The Terraform artifact and non-production settings from a variable group.', outputs: 'Infrastructure applied in DEV.', next: 'PROD, only if DEV succeeded and the CI run came from main.',
+    source: '`snowflake-aura-storage-integration-CD.yaml` · stage `DEV`' },
+  { id: 'infra-gate', route: 'infra', act: 'decision', cond: 'DEV succeeded & main branch', label: 'PROD environment gate',
+    purpose: 'The PROD stage is a deployment job on the Azure DevOps environment called PROD, so any checks configured on that environment apply before it runs. The checks themselves are set up outside the YAML.',
+    trigger: 'After DEV, only if DEV succeeded and the CI run\'s source branch is main. Other branches stop after DEV.',
+    inputs: 'The DEV result and the CI run\'s branch.', outputs: 'When the gate passes, the PROD apply runs in the same pipeline run.', next: 'Apply to PROD.',
+    source: '`snowflake-aura-storage-integration-CD.yaml` · stage `PROD` · condition and environment `PROD`', confirm: 'infraChecks' },
+  { id: 'infra-prod', route: 'infra', act: 'auto', label: 'Apply to PROD',
+    purpose: 'Runs Terraform plan and apply against the production environment, in the same CD run as DEV.',
+    trigger: 'After the PROD environment checks pass.', inputs: 'The same Terraform artifact version and production settings from a variable group.',
+    outputs: 'Infrastructure applied in PROD.', next: 'None in this pipeline. What the Terraform code creates is not described in the training pack.',
+    source: '`snowflake-aura-storage-integration-CD.yaml` · stage `PROD`' }
 ];
 
 /* ----- Glossary (very simple wording; CP3 §6.2) ------------------------- */
@@ -1598,18 +1650,22 @@ DA.GLOSSARY = [
   { id: 'js7', term: 'JS7', def: 'Runs scheduled jobs and automated workflows. Calendars and schedules are a separate, optional deployment choice.' },
   { id: 'powerbi', term: 'Power BI', def: 'Shows information in reports and dashboards. Reports connect to data through environment-specific settings.' },
   { id: 'data-files', term: 'Data Files', def: 'Supporting files that some processes need, such as parameter or script files. They live in the data folder and are packaged as "scripts".' },
-  { id: 'component', term: 'Component', def: 'One of the four kinds of content a release can contain: Snowflake, JS7, Data Files or Power BI.' },
+  { id: 'component', term: 'Component', def: 'One of the five kinds of content a release can deploy: Snowflake, JS7, Data Files, Power BI or Streamlit apps. Each has its own on/off switch.' },
+  { id: 'streamlit', term: 'Streamlit app', def: 'A small data app that runs inside Snowflake. Its files live in the Snowflake folder, but it has its own deployment stage, which runs after the Snowflake deployment. The Snowflake dry run does not check it.' },
   { id: 'toggle', term: 'Component switch', def: 'A run setting that turns deployment of one component on or off. Switching a component off does not skip the dry run or the approval gate.' },
   { id: 'environment', term: 'Environment', def: 'A separate place where a change runs, such as UAT or PROD. In Azure DevOps, an "environment" can also be a named approval gate.' },
   { id: 'uat-env', term: 'UAT', def: 'User acceptance testing: the environment where the team can try a change before production.' },
   { id: 'prod-env', term: 'PROD', def: 'Production: the live environment.' },
   { id: 'syst', term: 'SYST', def: 'The name of the Azure DevOps approval environment that the UAT pipeline waits at. It is not a team or a person.' },
   { id: 'approval-gate', term: 'Approval gate', def: 'A point where a pipeline waits for an approval set up in Azure DevOps. The pipeline file shows the gate, not who approves.' },
-  { id: 'dry-run', term: 'Dry run', def: 'A Snowflake-only check that the database changes would apply, without applying them. It runs only when there is Snowflake content, and says nothing about JS7, Data Files or Power BI.' },
-  { id: 'dry-run-only', term: 'Dry run only (PROD option)', def: 'A PROD run setting. The release is still prepared, bundles are still tagged, and the Snowflake dry run still runs if relevant; approval, deployment and the prod-branch update are skipped.' },
-  { id: 'transform', term: 'Transform', def: 'Swapping DEV settings in the files for the target environment\'s settings before deployment.' },
+  { id: 'dry-run', term: 'Dry run', def: 'A Snowflake-only check that the database changes would apply, without applying them. It runs only when there is Snowflake content, and says nothing about JS7, Data Files, Power BI or Streamlit apps.' },
+  { id: 'dry-run-only', term: 'Dry run only (PROD option)', def: 'A PROD run setting. The release is still prepared (including the Streamlit app checks), bundles are still tagged, and the Snowflake dry run still runs if relevant; approval, any scheduled hold, deployment and the prod-branch update are skipped.' },
+  { id: 'transform', term: 'Transform', def: 'Adjusting the files in a package for the target environment before deployment, for example swapping DEV server names for UAT or PROD ones.' },
+  { id: 'env-replacements', term: 'Environment replacement rules', def: 'Rules kept in a settings file in the repository (uat-replacements.json for UAT, prod-replacements.json for PROD) that adjust a package for its environment, such as server names, paths and email recipients. They change what the files say, not which components, stories or files are deployed.' },
+  { id: 'scheduled-hold', term: 'Scheduled hold (PROD option)', def: 'An optional time given when a PROD run starts. After approval, the run waits until that time (US Eastern) before deploying. It changes when deployment starts, not what is deployed, and it is not an approval.' },
+  { id: 'manual-uat', term: 'Manual UAT run', def: 'A UAT run that a person starts instead of the automatic trigger. It can change the component switches, name a story and PR, and leave out specific files.' },
   { id: 'release-number', term: 'Release number', def: 'A name the person starting a PROD run gives the release. It must start with a letter or number. It is used for the release tag.' },
-  { id: 'exclusion', term: 'File exclusion', def: 'A PROD run setting listing file name patterns to leave out of the release. They are removed while the bundles are combined.' },
+  { id: 'exclusion', term: 'File exclusion', def: 'A run setting listing files to leave out. In PROD it holds comma-separated file name patterns, removed while the bundles are combined. On a manual UAT run it can also match folder paths, accepts commas, semicolons or new lines, and is applied after the package is adjusted for UAT.' },
   { id: 'consolidation', term: 'Consolidation', def: 'Combining several bundles into one release package. If two PRs changed the same file, the higher PR number wins.' },
   { id: 'prod-branch', term: 'Prod branch & release tag', def: 'After a successful PROD deployment, files from components that succeeded are committed to the prod branch. If anything changed, the release is tagged release/<release number>.' },
   { id: 'tagging', term: 'Bundle tag (devx_SYST / devx_PROD)', def: 'A label added to a bundle in Cloudsmith when a pipeline downloads it, before any approval or deployment. The runbook describes tags as marking deployed bundles, so what the tag is meant to signify is to confirm with the team.' },
@@ -1617,8 +1673,9 @@ DA.GLOSSARY = [
   { id: 'succeeded-issues', term: 'Succeeded with issues', def: 'A result that finished but reported a warning. What it means for each component is to confirm with the team.' },
   { id: 'revert', term: 'Revert pipeline', def: 'A separate recovery pipeline that puts back earlier versions of some Snowflake objects. Not a universal rollback.' },
   { id: 'r-v-scripts', term: 'R__ and V__ scripts', def: 'Snowflake file types. R__ (repeatable) scripts can be re-applied; V__ (versioned) migrations run once. The revert pipeline\'s header says only R__ scripts can be reverted.' },
-  { id: 'template', term: 'Shared template', def: 'A reusable piece of pipeline that several YAML files call. The template files are not in this training pack, so the Academy describes only what the calling file shows.' },
-  { id: 'schemachange', term: 'schemachange', def: 'The tool the pipelines use to apply Snowflake SQL files in order, or to dry-run them.' }
+  { id: 'template', term: 'Shared template', def: 'A reusable piece of pipeline that several YAML files call. The component deploy templates (Snowflake, JS7, Data Files, Power BI, Streamlit) are in the training pack; the code-quality, security-scan and artifact templates are not, so the Academy describes those by name only.' },
+  { id: 'schemachange', term: 'schemachange', def: 'The tool the pipelines use to apply Snowflake SQL files in order, or to dry-run them.' },
+  { id: 'terraform', term: 'Terraform (infrastructure pipelines)', def: 'A tool that describes infrastructure as code. Two separate pipelines check and package Terraform code, then apply it to DEV and, for main, PROD. They are not part of the application UAT/PROD release.' }
 ];
 
 /* ----- Outstanding decisions & assumptions (shown on My Progress) ------- */
@@ -1672,12 +1729,12 @@ DA.SCENARIOS = [
         what: 'A separate pipeline starts after the merge. It reads the story (AIST-1234) and PR (456), and works out which kinds of component changed: all four, in this story.',
         why: 'This pipeline is not the PR validation pipeline. It runs after merge, and only when component files change.',
         next: 'It packages each changed component.',
-        tech: ['Pipeline `actuarial-it-CI.yaml`, stage `ExtractInfo`. It reads the story from the merge commit message, falling back to the PR title, or `NO-JIRA` with a warning.'] },
+        tech: ['Pipeline `actuarial-it-CI.yaml`, stage `ExtractInfo`. It reads the story from the merge commit message, falling back to the PR title and then the PR\'s source branch name, or `NO-JIRA` with a warning. Forms such as `AIST_1234` are written as `AIST-1234`.'] },
       { title: 'Package each component', acts: ['auto'], flowAt: 4, visual: { type: 'package', mode: 'build' },
         what: 'For each changed component it saves the version of each file from before the change and the version after it.',
         why: 'Deployment uses the "after" files. The Snowflake "before" files make a limited revert possible later.',
         next: 'The pieces are assembled into one bundle and uploaded.',
-        tech: ['Stages `Snowflake`, `JS7`, `Scripts` (the `data/` folder) and `PowerBI`, each only if that type changed.'] },
+        tech: ['Stages `Snowflake`, `JS7`, `Scripts` (the `data/` folder) and `PowerBI`, each only if that type changed. If a Streamlit app changed, its whole app folder is packaged with the Snowflake content. This story has no Streamlit app.'] },
       { title: 'Bundle stored in Cloudsmith', acts: ['auto', 'outcome'], flowAt: 5, visual: { type: 'package', mode: 'stored' },
         what: 'One bundle is uploaded to Cloudsmith: package actuarial-it, version AIST-1234-PR-456, with a manifest.',
         why: 'Both deployment pipelines download their content from these stored bundles. Nothing has been deployed yet.',
@@ -1703,22 +1760,26 @@ DA.SCENARIOS = [
         tech: ['`actuarial-it-uat.yaml` has `trigger: none` and `pr: none`, and a pipeline-resource trigger on `actuarial-it-snowflake-CI` for `main`.'],
         confirm: ['ciName'] },
       { title: 'Run settings (only matter on manual runs)', acts: ['human'], env: 'uat', flowAt: 0, visual: { type: 'params', set: 'uat' },
-        what: 'The UAT pipeline has six switches. An automatic run uses the defaults shown here. A person can change them only when running the pipeline manually.',
-        why: 'The switches choose which components to deploy. JS7 calendars and schedules are a separate, optional choice that is off by default.',
-        next: 'With the defaults, all four components can deploy if the package contains them.',
+        what: 'The UAT pipeline has five component switches, all on by default, plus two options that are off. An automatic run uses these defaults. A person can change them only when running the pipeline manually.',
+        why: 'The switches choose which components may deploy. JS7 calendars and schedules are a separate, optional choice that is off by default.',
+        next: 'With the defaults, every component that has content can deploy. This story has no Streamlit app, so Streamlit will have nothing to deploy.',
+        tech: ['Manual runs only: `jiraStoryOverride` and `prNumberOverride` name the story and PR to deploy, and `excludeFiles` leaves out files (comma, semicolon or new-line separated; matches a file name or path). An automatic run ignores all three.'],
         confirm: ['manualUat', 'whoRuns'] },
       { title: 'Find the story and PR', acts: ['auto'], env: 'uat', flowAt: 1, visual: { type: 'resolve' },
-        what: 'The pipeline reads AIST-1234 and PR-456 from the name of the packaging run it is linked to.',
-        why: 'The UAT pipeline has no story input of its own. The story always comes from the linked packaging run.',
-        next: 'It downloads that bundle and prepares it for UAT.' },
+        what: 'This is an automatic run, so the pipeline reads AIST-1234 and PR-456 from the name of the packaging run it is linked to.',
+        why: 'Automatic runs always use the story and PR of the packaging run that triggered them. On a manual run, a person can name a story and PR instead.',
+        next: 'It downloads that bundle and prepares it for UAT.',
+        tech: ['Stage `Resolve`. Story forms such as `AIST_1234` are written as `AIST-1234`. A manual PR override must be a number. The run stops if the PR number is missing.'] },
       { title: 'Prepare the UAT package', acts: ['auto'], env: 'uat', flowAt: 2, visual: { type: 'prepare', env: 'uat' },
-        what: 'The pipeline downloads the AIST-1234-PR-456 bundle from Cloudsmith, swaps DEV settings for UAT settings, sorts the Snowflake files into the order they must run, and notes which components the package contains.',
-        why: 'Files are written for DEV. They need UAT values before they can be deployed to UAT.',
+        what: 'The pipeline downloads the AIST-1234-PR-456 bundle from Cloudsmith and adjusts it for UAT: environment values such as server names, account references, paths and notification settings are swapped using rules kept in a settings file in the repository. It then sorts the Snowflake files into the order they must run and notes which components the package contains.',
+        why: 'Files are written for DEV. They need UAT values before they can be deployed to UAT. The rules change what the files say; they do not decide which components or files are deployed.',
         next: 'Because the package contains Snowflake content, a Snowflake dry run comes next.',
-        tech: ['Stage `PrepareUAT`. The download tags the bundle `devx_SYST-<date>` in Cloudsmith. Only the triggering PR\'s bundle is used unless "combine all PRs" is on.'] },
+        tech: ['Stage `PrepareUAT`. The download tags the bundle `devx_SYST-<date>` in Cloudsmith. Only the triggering PR\'s bundle is used unless "combine all PRs" is on.',
+               'The shared `apply_environment_replacements.py` script reads `uat-replacements.json` at run time; it holds the UAT replacement and rename rules. If the file is missing or invalid, this preparation step fails.',
+               'On a manual run, any `excludeFiles` patterns are applied after the adjustment and renaming. Streamlit apps, if any, are moved to their own folder and checked here, before the approval gate. `R__integration_*` files are not deployed by this pipeline.'] },
       { title: 'Snowflake dry run', acts: ['auto'], env: 'uat', flowAt: 3, visual: { type: 'dryrun' },
         what: 'The pipeline checks that the Snowflake changes would apply cleanly, without applying them (simulated: it passes).',
-        why: 'It catches Snowflake problems before the approval gate. It checks Snowflake only: it says nothing about JS7, Data Files or Power BI.',
+        why: 'It catches Snowflake problems before the approval gate. It checks Snowflake only: it says nothing about JS7, Data Files, Power BI or Streamlit apps.',
         next: 'The run moves to the approval gate.',
         tech: ['Stage `DryRun` runs only when the package has Snowflake content, whatever the Snowflake switch says.'] },
       { title: 'Approval gate · SYST environment', acts: ['decision'], env: 'uat', flowAt: 4, visual: { type: 'gate', envName: 'SYST' },
@@ -1727,12 +1788,13 @@ DA.SCENARIOS = [
         next: 'Once the gate passes, the component deployments start.',
         confirm: ['approvers'] },
       { title: 'Deploy the components', acts: ['auto'], env: 'uat', flowAt: 5, visual: { type: 'components', env: 'uat' },
-        what: 'Snowflake, JS7, Data Files and Power BI deploy side by side. Each runs only if the package has that content and its switch is on. JS7 calendars and schedules stay off.',
-        why: 'Each component has its own deployment and its own result, so one can succeed while another fails.',
+        what: 'Snowflake, JS7, Data Files and Power BI deploy side by side. Streamlit apps wait until the Snowflake deployment has finished. Each runs only if the package has that content and its switch is on. This story has no Streamlit app, so that stage is skipped. JS7 calendars and schedules stay off.',
+        why: 'Each component has its own deployment and its own result, so one can succeed while another fails. Streamlit waits for Snowflake because an app can rely on the Snowflake objects deployed just before it.',
         next: 'A summary table is published.',
-        tech: ['Stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`. Snowflake also records the deployment in a tracking table and warns about a partial deployment.'] },
+        tech: ['Stages `DeploySnowflake`, `DeployJS7`, `DeployDataFiles`, `DeployPowerBI`, then `DeployStreamlit` (after `DeploySnowflake` is Succeeded, SucceededWithIssues or Skipped). Snowflake also records the deployment in a tracking table and warns about a partial deployment.',
+               'In UAT, Power BI reports are published and their connection set, but no data refresh is triggered.'] },
       { title: 'Deployment summary', acts: ['outcome'], env: 'uat', flowAt: 6, visual: { type: 'summary' },
-        what: 'The summary lists each component\'s result. In this simulation all four succeeded.',
+        what: 'The summary lists each component\'s result. In this simulation the four components with content succeeded, and Streamlit was skipped because the story has no Streamlit app.',
         why: 'The summary shows that the deployment steps worked. It does not show that the change works for the business.',
         next: 'UAT testing and acceptance happen outside the pipeline.',
         tech: ['Stage `DeploymentSummary` runs on `succeededOrFailed()`. Possible results per component: Succeeded, Failed, Skipped or Succeeded with issues.'],
@@ -1744,16 +1806,16 @@ DA.SCENARIOS = [
         confirm: ['uatAcceptance', 'policyOrder'] }
     ],
     takeaways: [
-      'UAT normally starts automatically after post-merge packaging; its switches matter only on manual runs.',
-      'The Snowflake dry run checks Snowflake only, and the SYST approval gate does not depend on the switches.',
-      'Each component deploys and reports separately.',
+      'UAT normally starts automatically after post-merge packaging; its switches, story and PR overrides and exclusions matter only on manual runs.',
+      'The package is adjusted for UAT using rules in a settings file. The Snowflake dry run checks Snowflake only, and the SYST approval gate does not depend on the switches.',
+      'Each component deploys and reports separately; Streamlit apps deploy after Snowflake.',
       'A successful UAT run is not UAT testing, acceptance or sign-off, and it does not start PROD.'
     ]
   },
   {
     id: 'prod', num: 3, title: 'Releasing to PROD', badge: 'prod', dest: 'prod', minutes: 6, env: 'prod',
     summary: 'Start a separate production release for AIST-1234, see its inputs and dry-run option, and follow it to the prod branch.',
-    flow: ['Manual start', 'Inputs', 'Validate', 'Prepare', 'Dry run', 'Approval', 'Deploy', 'Merge & tag'],
+    flow: ['Manual start', 'Inputs', 'Validate', 'Prepare', 'Dry run', 'Approval', 'Hold (optional)', 'Deploy', 'Merge & tag'],
     steps: [
       { title: 'A separate, manual release', acts: ['human'], env: 'prod', flowAt: 0, visual: { type: 'manual-start' },
         what: 'Someone starts the PROD pipeline by hand to release AIST-1234. This is a new pipeline run, not the next step of the UAT run.',
@@ -1761,38 +1823,49 @@ DA.SCENARIOS = [
         next: 'The person fills in the run inputs.',
         confirm: ['whoRuns', 'policyOrder'] },
       { title: 'Release inputs', acts: ['human'], env: 'prod', flowAt: 1, visual: { type: 'params', set: 'prod' },
-        what: 'The person gives a release number and the Jira stories to include. The four component switches are on by default; JS7 calendars and schedules are off; no files are excluded.',
-        why: 'The release number names the release. The stories decide which bundles are combined. Exclusions leave specific files out when needed.',
+        what: 'The person gives a release number and the Jira stories to include. The five component switches are on by default; JS7 calendars and schedules are off; no scheduled time is set; no files are excluded.',
+        why: 'The release number names the release. The stories decide which bundles are combined. Exclusions leave specific files out when needed. A scheduled time, if given, only delays the deployment after approval.',
         next: 'The pipeline checks these inputs before doing anything else.',
-        tech: ['`filesToExclude` takes comma-separated file name patterns. Its label also mentions semicolons, but the pipeline splits on commas only.'] },
+        tech: ['`filesToExclude` takes comma-separated file name patterns. Its label also mentions semicolons, but the pipeline splits on commas only, and it matches file names, not paths.',
+               '`scheduledDeployTime` is optional: `yyyy-MM-dd HH:mm` in US Eastern time (America/New_York). Blank means deploy straight after approval.'],
+        confirm: ['schedule'] },
       { title: 'Validate the inputs', acts: ['auto'], env: 'prod', flowAt: 2, visual: { type: 'validate' },
         what: 'The release number must be present and start with a letter or number. Each story must be AIST- followed by digits. Duplicates are removed.',
         why: 'Bad inputs stop the run early, before anything is downloaded or deployed.',
         next: 'The pipeline prepares the release package.' },
       { title: 'Prepare the PROD package', acts: ['auto'], env: 'prod', flowAt: 3, visual: { type: 'prepare', env: 'prod' },
-        what: 'The pipeline downloads every bundle for AIST-1234 and combines them, so each file comes from the latest PR. Excluded files are left out while they are combined. DEV settings become PROD settings, and Snowflake files are sorted.',
-        why: 'A release can include several stories and PRs. Combining gives one consistent package.',
+        what: 'The pipeline downloads every bundle for AIST-1234 and combines them, so each file comes from the latest PR. Excluded files are left out while they are combined. Then the package is adjusted for production: the pipeline\'s built-in DEV → PROD changes first, then additional rules from a settings file in the repository. Any Streamlit apps are checked, and Snowflake files are sorted.',
+        why: 'A release can include several stories and PRs. Combining gives one consistent package, and the adjustment gives it production values. The rules change what the files say, not which components or files are released.',
         next: 'Before the dry run, let\'s look at the dry-run-only option.',
-        tech: ['Stage `PreparePROD`. Downloads are tagged `devx_PROD-<date>` in Cloudsmith. It also applies `prod-replacements.json`.'] },
+        tech: ['Stage `PreparePROD`. Downloads are tagged `devx_PROD-<date>` in Cloudsmith.',
+               'After the built-in transformation, the shared `apply_environment_replacements.py` script applies `prod-replacements.json`. If that file is missing, the step is skipped and the run continues without those additional rules. The current file includes three rules that change Snowflake SQL content.',
+               'Streamlit apps are validated here, before the approval gate, so approvers see a package already known to be consistent.'] },
       { title: 'The "dry run only" option', acts: ['human'], env: 'prod', flowAt: 4, visual: { type: 'dryrun-compare' },
-        what: 'The person starting the run can turn on "dry run only". The release is still prepared, bundles are still tagged, and the Snowflake dry run still runs if there is Snowflake content. Approval, deployment and the prod-branch update are skipped.',
-        why: 'It lets the team check the prepared release and the Snowflake changes first. It is not a trial run of JS7, Data Files or Power BI.',
+        what: 'The person starting the run can turn on "dry run only". The release is still prepared (including the Streamlit app checks), bundles are still tagged, and the Snowflake dry run still runs if there is Snowflake content. Approval, any scheduled hold, deployment and the prod-branch update are skipped.',
+        why: 'It lets the team check the prepared release and the Snowflake changes first. It is not a trial run of JS7, Data Files, Power BI or Streamlit.',
         next: 'This walkthrough follows a normal run, with "dry run only" off.' },
       { title: 'Snowflake dry run', acts: ['auto'], env: 'prod', flowAt: 4, visual: { type: 'dryrun' },
         what: 'The pipeline checks the Snowflake changes would apply cleanly, without applying them (simulated: it passes).',
-        why: 'Snowflake problems are caught before the approval gate. This says nothing about the other components.',
+        why: 'Snowflake problems are caught before the approval gate. This says nothing about JS7, Data Files, Power BI or Streamlit.',
         next: 'The run waits at the PROD approval gate.' },
       { title: 'Approval gate · PROD environment', acts: ['decision'], env: 'prod', flowAt: 5, visual: { type: 'gate', envName: 'PROD' },
         what: 'The run waits at the Azure DevOps environment called PROD. In this simulation the gate is treated as approved.',
         why: 'Nothing deploys to production until the checks on that environment are satisfied. The runbook says the Release Manager reviews the dry-run results here; the actual approval policy is set outside the pipeline file.',
-        next: 'Once the gate passes, the component deployments start.',
+        next: 'If a scheduled deployment time was given, the run waits for it. Otherwise the component deployments start.',
         confirm: ['approvers'] },
-      { title: 'Deploy the components', acts: ['auto'], env: 'prod', flowAt: 6, visual: { type: 'components', env: 'prod' },
-        what: 'Snowflake, JS7, Data Files and Power BI deploy side by side, each only if the package has that content and its switch is on.',
+      { title: 'Optional scheduled hold', acts: ['auto'], env: 'prod', flowAt: 6, visual: { type: 'hold' },
+        what: 'After approval, the run checks for a scheduled deployment time. In this release none was given, so there is no extra wait. If a time had been given, the run would wait until then (US Eastern) before deploying.',
+        why: 'A hold lets a release be approved in advance and deployed at a chosen time. It changes when deployment starts, not what is deployed. It is not a second approval: the gate has already passed.',
+        next: 'The component deployments start.',
+        tech: ['Inside stage `ApproveDeployment`, after `ApprovePROD`: job `CalcDelay` reads `scheduledDeployTime` (`yyyy-MM-dd HH:mm`, America/New_York) and job `WaitForWindow` waits on the server. A blank or past time means no wait; a badly formatted time fails the stage after approval. On a dry-run-only run, the whole stage is skipped.'],
+        confirm: ['schedule'] },
+      { title: 'Deploy the components', acts: ['auto'], env: 'prod', flowAt: 7, visual: { type: 'components', env: 'prod' },
+        what: 'Snowflake, JS7, Data Files and Power BI deploy side by side, each only if the package has that content and its switch is on. Streamlit apps wait until the Snowflake deployment has finished; this story has none, so that stage is skipped.',
         why: 'Each component reports its own result. The next step depends on which ones succeeded.',
-        next: 'Files from successful components are merged to the prod branch.' },
-      { title: 'Merge to prod and tag', acts: ['auto', 'outcome'], env: 'prod', flowAt: 7, visual: { type: 'merge-prod' },
-        what: 'Files from components that succeeded are committed to the prod branch. Because something changed, the release is tagged release/TRAIN-2026.12.',
+        next: 'Files from successful components are merged to the prod branch.',
+        tech: ['`DeployStreamlit` needs approval, not dry-run-only, Streamlit content, its switch, and `DeploySnowflake` to be Succeeded, SucceededWithIssues or Skipped. In PROD, Power BI reports are published, parameterised and refreshed.'] },
+      { title: 'Merge to prod and tag', acts: ['auto', 'outcome'], env: 'prod', flowAt: 8, visual: { type: 'merge-prod' },
+        what: 'Files from components that succeeded (Streamlit apps included, when there are any) are committed to the prod branch. Because something changed, the release is tagged release/TRAIN-2026.12.',
         why: 'The prod branch records what was released. A tag does not mean every component succeeded, and no tag is made if nothing changed.',
         next: 'The release run is complete. If problems appear, the team follows its support and escalation process.',
         tech: ['Stage `MergeToProd` runs only if preparation did not fail, dry run only is off, and at least one component `Succeeded` or `SucceededWithIssues`. An existing tag of the same name is replaced.'],
@@ -1801,8 +1874,8 @@ DA.SCENARIOS = [
     takeaways: [
       'A PROD release is always started by a person. It is not an automatic continuation of UAT.',
       'Inputs (release number, stories, switches, exclusions) appear only when relevant, and are checked first.',
-      '"Dry run only" prepares the release and dry-runs Snowflake, then stops. It does not test JS7, Data Files or Power BI.',
-      'Only successful components reach the prod branch, and the tag is made only if something changed.'
+      '"Dry run only" prepares the release and dry-runs Snowflake, then stops. It does not test JS7, Data Files, Power BI or Streamlit.',
+      'An optional scheduled hold changes when deployment starts after approval, not what is deployed. Only successful components reach the prod branch, and the tag is made only if something changed.'
     ]
   }
 ];
@@ -1853,8 +1926,8 @@ DA.KNOWLEDGE_CHECKS = {
       options: [
         { text: 'Automatically, when the post-merge packaging run finishes.',
           why: 'The UAT pipeline is linked to the packaging pipeline and starts when it completes. A person can also run it manually, but no one has to.' },
-        { text: 'When someone types the Jira story into a UAT story input.',
-          why: 'The UAT pipeline has no story input. It reads the story and PR from the packaging run it is linked to.' },
+        { text: 'Only when someone types the Jira story into the UAT run form.',
+          why: 'Nobody needs to type anything for a normal run. A person running UAT manually can name a story and PR, but normally the pipeline starts on its own and reads them from the packaging run it is linked to.' },
         { text: 'Automatically, as soon as the pull request is raised.',
           why: 'Raising the PR starts PR validation only. UAT waits for the merge and for post-merge packaging to finish.' }
       ] },
@@ -1868,7 +1941,7 @@ DA.KNOWLEDGE_CHECKS = {
         { text: 'The run waits, and nothing deploys to UAT until the checks set on the SYST environment are satisfied.',
           why: 'The gate holds the run before any component deploys. The pipeline file shows the gate; who approves is set outside the pipeline file and is to confirm with your team.' }
       ] },
-    { q: 'The UAT deployment summary shows all four components succeeded. What does that tell you?',
+    { q: 'The UAT deployment summary shows every component in the package succeeded. What does that tell you?',
       answer: 1,
       options: [
         { text: 'The change has passed UAT testing and is accepted.',
@@ -1896,7 +1969,7 @@ DA.KNOWLEDGE_CHECKS = {
         { text: 'The release is prepared and any Snowflake changes are dry-run. Approval, deployment and the prod-branch update are skipped.',
           why: 'Dry run only still prepares the release, so the bundles are downloaded and tagged in Cloudsmith, and it dry-runs Snowflake if there are Snowflake changes. Then it stops: nothing is approved, deployed or merged to the prod branch.' },
         { text: 'Every component, including JS7 and Power BI, is trial-deployed without changing anything.',
-          why: 'Only Snowflake has a dry run. Dry run only is not a trial run of JS7, Data Files or Power BI.' },
+          why: 'Only Snowflake has a dry run. Dry run only is not a trial run of JS7, Data Files, Power BI or Streamlit apps.' },
         { text: 'Everything is deployed as normal, but the release is not tagged.',
           why: 'With dry run only on, no component is deployed at all. Approval and the prod-branch update are skipped as well.' }
       ] },
@@ -1905,8 +1978,8 @@ DA.KNOWLEDGE_CHECKS = {
       options: [
         { text: 'Nothing. The components deploy straight after the inputs are checked.',
           why: 'The release is prepared, Snowflake changes are dry-run if there are any, and then the run waits at the approval gate. Nothing deploys before the gate.' },
-        { text: 'The run must pass the approval gate on the PROD environment.',
-          why: 'Nothing deploys to production until the checks on the PROD environment are satisfied. The approval policy and approvers are set outside the pipeline file and are to confirm with your team.' },
+        { text: 'The run must pass the approval gate on the PROD environment, then wait for the scheduled time if one was given.',
+          why: 'Nothing deploys to production until the checks on the PROD environment are satisfied. If the person starting the run gave a scheduled time, the run then waits until that time; without one, deployment starts straight after approval. The approval policy and approvers are set outside the pipeline file and are to confirm with your team.' },
         { text: 'The Snowflake dry run approves the release automatically.',
           why: 'The dry run checks Snowflake changes only. It does not approve anything; the approval gate is a separate step.' }
       ] }
@@ -1926,7 +1999,7 @@ DA.BADGES = [
     achievement: 'Completed the Deploying to UAT guided walkthrough: deployment inputs, package preparation, the SYST approval gate and component deployment, and why a successful pipeline run is not UAT testing or acceptance.' },
   { id: 'prod', name: 'Production Journey Completed', rule: 'Complete the Releasing to PROD walkthrough.',
     code: 'PROD', file: 'Production_Journey_Completed', type: 'Walkthrough badge: Releasing to PROD', accent: '#A78BFA', emblem: 'flag',
-    achievement: 'Completed the Releasing to PROD guided walkthrough: a separately started release, its inputs, the dry-run option and its limits, the PROD approval gate and component deployment.' },
+    achievement: 'Completed the Releasing to PROD guided walkthrough: a separately started release, its inputs, the dry-run option and its limits, the PROD approval gate, the optional scheduled hold and component deployment.' },
   { id: 'graduate', name: 'Deployment Academy Graduate', rule: 'Complete all three guided walkthroughs and the required learning journey.', provisional: 'Provisional rule until the project owner confirms the "required learning journey": all three walkthroughs, plus every counted destination explored or completed.',
     code: 'GRAD', file: 'Graduate', type: 'Academy completion badge', accent: '#FBBF24', emblem: 'cap',
     achievement: 'Completed all three guided walkthroughs and explored the Academy destinations, following one change from pull request to package and through the separate UAT and PROD deployment journeys.',
@@ -1993,7 +2066,7 @@ DA.WORKSPACES = [
     ],
     relation: 'Example relationship: the JS7 job `extract_reserves` uses `reserve_summary.parm`. This is an illustration, not a complete dependency map.' },
   { id: 'packages', name: 'Packages', glyph: 'box', purpose: 'A package (bundle) carries a story\'s changed files, with versions from before and after the change.',
-    intro: ['Post-merge packaging makes one bundle per story and PR. Only components that changed are included.',
+    intro: ['Post-merge packaging makes one bundle per story and PR. Only components that changed are included. A changed Streamlit app travels with the Snowflake content, as its whole app folder.',
             'Each component folder holds `before-pr` and `after-pr` content, and a `manifest.json` records the story, PR, build, commit, branch and time.',
             'Switch components on and off below to see how the bundle for AIST-1234-PR-456 would change.'],
     base: [], extras: [],
@@ -2007,30 +2080,32 @@ DA.WORKSPACES = [
 DA.CAT_GROUPS = [
   { id: 'main', title: 'Main delivery', sub: 'The normal delivery journey: validation, packaging, UAT deployment and PROD deployment.' },
   { id: 'recovery', title: 'Recovery and utilities', sub: 'Recovery or package-related tasks. Not the normal forward release route.' },
-  { id: 'support', title: 'Supporting and test pipelines', sub: 'Generic or test pipelines that help with development or connection checks. Not the normal UAT/PROD route.' }
+  { id: 'support', title: 'Supporting and test pipelines', sub: 'Generic or test pipelines that help with development or connection checks. Not the normal UAT/PROD route.' },
+  { id: 'infra', title: 'Infrastructure delivery', sub: 'A separate Terraform route for infrastructure: CI, then CD to DEV and PROD. Not part of the application UAT/PROD release journey.' }
 ];
 DA.PIPELINES = [
   { id: 'pr-validation', file: 'azure-pipeline-CI.yaml', group: 'main', title: 'PR validation',
     purpose: 'Checks a proposed change on a pull request before it is merged.',
     when: 'Automatically, when a pull request targeting main is raised or updated (not for README-only changes).',
     place: 'Main delivery · before merge. Does not deploy or package.',
-    activities: ['Prepare code-quality analysis', 'Run file, naming and folder checks', 'Analyse code quality', 'Archive files', 'Run a security scan'],
+    activities: ['Prepare code-quality analysis', 'Run file, naming and folder checks', 'Validate Streamlit apps (when they change)', 'Analyse code quality', 'Archive files', 'Run a security scan'],
     outcome: 'All checks pass on the PR. Nothing is deployed or uploaded.',
     stages: [
       { act: 'auto', name: 'Prepare SonarQube analysis', explain: 'Sets up code-quality analysis for the PR.', tmpl: 'Uses a shared SonarQube template (not in this training pack).' },
       { act: 'auto', name: 'Validate changed JSON files', explain: 'Checks that changed JSON files, such as JS7 workflows, are valid.' },
       { act: 'auto', name: 'Check file types', explain: 'Makes sure only SQL files are added to the Snowflake folders and the `sql queries/` folder.' },
-      { act: 'auto', name: 'Check naming convention', explain: 'Checks Snowflake file names start with R__, V…__, schema_ or db_.' },
+      { act: 'auto', name: 'Check naming convention', explain: 'Checks Snowflake file names start with R__, V…__, schema_ or db_. Storage-integration files (R__integration_) are allowed only in their own folder.' },
       { act: 'auto', name: 'Check no environment-specific folders', explain: 'Looks across the repository for folder names containing dev, uat or prod.' },
       { act: 'auto', name: 'Check no environment tokens in file names', explain: 'Checks the database part of Snowflake file names uses the env placeholder.' },
       { act: 'auto', name: 'Check prefix matches SQL content', explain: 'Checks each file\'s prefix (view, table, procedure…) matches what the SQL creates.' },
       { act: 'auto', name: 'Check folder path matches schema', explain: 'Checks each Snowflake file sits in the folder for its database and schema.' },
+      { act: 'auto', name: 'Validate Streamlit apps', cond: 'Streamlit files changed', explain: 'A static check of any changed Streamlit apps: folder layout, file types and sizes, no secrets and no hard-coded environment names. It does not connect to Snowflake.' },
       { act: 'auto', name: 'Analyse and publish code quality', explain: 'Runs the SonarQube analysis and publishes the results.', tmpl: 'Uses a shared SonarQube template (not in this training pack).' },
       { act: 'auto', name: 'Archive files', explain: 'Archives the build files. This archive is not a release package.' },
       { act: 'auto', name: 'Security scan', explain: 'Runs a security scan (SAST) on the code.', tmpl: 'Uses the shared golden-bricks security-scan template (not in this training pack).' }
     ],
     result: { title: 'PR validation passed', body: 'All checks passed on PR-456 (simulated). The change can be reviewed and merged. Nothing has been packaged, uploaded or deployed.' },
-    tech: ['`trigger: none`; `pr` trigger on `main`, excluding `README.md`. One job of steps, no stages.', 'Most checks skip themselves when no relevant files changed.', 'That failed checks block a merge is a runbook statement (repository branch policy), not part of this file.'] },
+    tech: ['`trigger: none`; `pr` trigger on `main`, excluding `README.md`. One job of steps, no stages.', 'Most checks skip themselves when no relevant files changed. Streamlit files are left out of the SQL checks and validated by `validate_streamlit.py` instead.', 'That failed checks block a merge is a runbook statement (repository branch policy), not part of this file.'] },
   { id: 'packaging', file: 'actuarial-it-CI.yaml', group: 'main', title: 'Post-merge packaging',
     purpose: 'Packages the components a merged change touched into one bundle and stores it in Cloudsmith.',
     when: 'Automatically, after a merge to main that changes files under snowflake/, js7/, data/ or pbi/.',
@@ -2039,7 +2114,7 @@ DA.PIPELINES = [
     outcome: 'One bundle for the story and PR is stored in Cloudsmith.',
     stages: [
       { act: 'auto', name: 'Extract PR info & detect changes', explain: 'Reads AIST-1234 and PR-456 and finds that all four component types changed.' },
-      { act: 'auto', name: 'Package Snowflake objects', cond: 'Snowflake files changed', explain: 'Saves the before and after versions of the changed Snowflake files.' },
+      { act: 'auto', name: 'Package Snowflake objects', cond: 'Snowflake files changed', explain: 'Saves the before and after versions of the changed Snowflake files. A changed Streamlit app would be included as its whole app folder.' },
       { act: 'auto', name: 'Package JS7 objects', cond: 'JS7 files changed', explain: 'Saves the before and after versions of the changed JS7 files.' },
       { act: 'auto', name: 'Package scripts (data files)', cond: 'data files changed', explain: 'Saves the before and after versions of the changed data files.' },
       { act: 'auto', name: 'Package Power BI objects', cond: 'Power BI files changed', explain: 'Saves the before and after versions of the changed Power BI files.' },
@@ -2047,51 +2122,54 @@ DA.PIPELINES = [
       { act: 'auto', name: 'Summary', explain: 'Prints the story, PR and expected package layout. It runs alongside the bundle stage and does not confirm the upload.' }
     ],
     result: { title: 'Bundle stored', body: 'Package actuarial-it, version AIST-1234-PR-456, is stored in Cloudsmith (simulated). Nothing has been deployed. The UAT pipeline can now start automatically; a PROD release is a separate manual run.' },
-    tech: ['Trigger on `main` for the four component paths; `pr: none`.', '`CloudsmithBundle` runs on `succeededOrFailed()`; `Summary` runs with `always()`.', 'Bundle folders `snowflake/`, `js7/`, `scripts/`, `powerbi/`, each with before-pr and after-pr, plus `manifest.json`.'] },
+    tech: ['Trigger on `main` for the four component paths; `pr: none`. Streamlit apps sit under `snowflake/`, so they trigger it too.', 'The story is read from the merge commit, the PR title or the PR\'s source branch; forms such as `AIST_1234` become `AIST-1234`.', '`CloudsmithBundle` runs on `succeededOrFailed()`; `Summary` runs with `always()`.', 'Bundle folders `snowflake/`, `js7/`, `scripts/`, `powerbi/`, each with before-pr and after-pr, plus `manifest.json`.'] },
   { id: 'uat', file: 'actuarial-it-uat.yaml', group: 'main', title: 'UAT deployment', env: 'uat', components: true,
     purpose: 'Prepares a packaged story for UAT and, after an approval gate, deploys the enabled components to UAT.',
     when: 'Automatically after post-merge packaging completes, or when run manually.',
     place: 'Main delivery · deploys to UAT. Separate from the PROD pipeline.',
-    activities: ['Find story and PR from the linked CI run', 'Download, transform and sort the package', 'Snowflake dry run (if Snowflake content)', 'Approval gate (SYST environment)', 'Deploy enabled components in parallel', 'Publish a deployment summary'],
+    activities: ['Find story and PR from the linked CI run (or manual overrides)', 'Download the package and adjust it for UAT (uat-replacements.json), apply manual exclusions, check Streamlit apps and sort', 'Snowflake dry run (if Snowflake content)', 'Approval gate (SYST environment)', 'Deploy Snowflake, JS7, Data Files and Power BI in parallel', 'Deploy Streamlit apps after Snowflake', 'Publish a deployment summary'],
     outcome: 'The enabled components with content are deployed to UAT and a summary is published. This is not UAT acceptance.',
-    compNote: 'Choosing components here is like changing the switches on a manual run. Automatic runs use the defaults (all four on).',
+    compNote: 'Choosing components here is like changing the switches on a manual run; automatic runs switch all five on. AIST-1234 has no Streamlit app, so it is left out unless you include the sample app.',
     stages: [
       { act: 'auto', name: 'Run starts (after CI)', explain: 'The run starts automatically, linked to the AIST-1234-PR-456 packaging run.' },
-      { act: 'auto', name: 'Resolve CI artifacts', explain: 'Reads the story and PR from the linked packaging run.' },
-      { act: 'auto', name: 'Prepare UAT deployment', explain: 'Downloads the bundle (tagging it devx_SYST), swaps DEV settings for UAT, sorts Snowflake files and detects the components.' },
-      { act: 'auto', name: 'Snowflake dry run', cond: 'Snowflake content', explain: 'Checks the Snowflake changes would apply. It runs because the package has Snowflake content, even if Snowflake deployment is switched off.', tmpl: 'Uses the schemachange deploy template (not in this training pack).' },
+      { act: 'auto', name: 'Resolve CI artifacts', explain: 'Reads the story and PR from the linked packaging run. On a manual run, story and PR overrides would win.' },
+      { act: 'auto', name: 'Prepare UAT deployment', explain: 'Downloads the bundle (tagging it devx_SYST), adjusts it for UAT using the rules in uat-replacements.json, applies any manual-run exclusions, checks Streamlit apps, sorts Snowflake files and detects the components.' },
+      { act: 'auto', name: 'Snowflake dry run', cond: 'Snowflake content', explain: 'Checks the Snowflake changes would apply. It runs because the package has Snowflake content, even if Snowflake deployment is switched off. It does not check Streamlit apps or the other components.', tmpl: 'Uses the schemachange deploy template with its dry-run option.' },
       { act: 'decision', name: 'Approval gate · SYST environment', explain: 'The run waits at the SYST environment. Simulated as approved. Who approves is configured outside the YAML.' },
-      { act: 'auto', name: 'Deploy Snowflake', comp: 'snowflake', cond: 'content & switched on', parallel: true, explain: 'Applies the Snowflake changes to UAT and records the deployment.', tmpl: 'Uses the schemachange deploy template.' },
-      { act: 'auto', name: 'Deploy JS7', comp: 'js7', cond: 'content & switched on', parallel: true, explain: 'Deploys the JS7 workflow. Calendars and schedules stay off (default).', tmpl: 'Uses the JS7 deploy template.' },
-      { act: 'auto', name: 'Deploy Data Files', comp: 'datafiles', cond: 'content & switched on', parallel: true, explain: 'Copies the data files to the UAT server.', tmpl: 'Uses the data-files deploy template.' },
-      { act: 'auto', name: 'Deploy Power BI', comp: 'powerbi', cond: 'content & switched on', parallel: true, explain: 'Publishes the Power BI report to UAT.', tmpl: 'Uses the Power BI deploy template.' },
+      { act: 'auto', name: 'Deploy Snowflake', comp: 'snowflake', cond: 'content & switched on', parallel: true, explain: 'Applies the Snowflake changes to UAT and records the deployment.', tmpl: 'Uses the schemachange deploy template: applies each ordered group of files in turn and stops at the first failure.' },
+      { act: 'auto', name: 'Deploy JS7', comp: 'js7', cond: 'content & switched on', parallel: true, explain: 'Deploys the JS7 workflow. Calendars and schedules stay off (default).', tmpl: 'Uses the JS7 deploy template: job templates are always released; calendars and schedules only when that option is on.' },
+      { act: 'auto', name: 'Deploy Data Files', comp: 'datafiles', cond: 'content & switched on', parallel: true, explain: 'Copies the data files to the UAT server.', tmpl: 'Uses the data-files deploy template: copies the bin, parm and script files to a server share.' },
+      { act: 'auto', name: 'Deploy Power BI', comp: 'powerbi', cond: 'content & switched on', parallel: true, explain: 'Publishes the Power BI report to UAT and sets its connection. No data refresh is triggered in UAT.', tmpl: 'Uses the Power BI deploy template.' },
+      { act: 'auto', name: 'Deploy Streamlit', comp: 'streamlit', cond: 'content & switched on', after: 'Snowflake', explain: 'Deploys the sample Streamlit app to UAT once Deploy Snowflake has finished (succeeded or skipped). It does not wait for JS7, Data Files or Power BI.', skipOff: 'Skipped: no Streamlit app in this run. AIST-1234 has none, so even with the switch on (the default) there is nothing to deploy. Include the sample app to see this stage run.', tmpl: 'Uses the Streamlit deploy template: replaces each app with the Snowflake command-line tool and applies its UAT grants file if there is one.' },
       { act: 'outcome', name: 'Deployment summary', explain: 'Publishes a table of each component\'s result with the story, PR and run link.' }
     ],
     result: { title: 'UAT deployment run succeeded', body: 'The selected components were deployed to UAT (simulated) and the summary was published. Pipeline success is not UAT testing, acceptance or sign-off, and it does not start PROD.' },
-    tech: ['Pipeline-resource trigger on `actuarial-it-snowflake-CI`, branch `main`. No story input.', 'The dry run and approval gate do not depend on the component switches.', 'Approval environment: `SYST`.'],
+    tech: ['Pipeline-resource trigger on `actuarial-it-snowflake-CI`, branch `main`. Manual runs can also set `jiraStoryOverride`, `prNumberOverride` and `excludeFiles`; this simulation does not show those inputs.', 'Environment values come from `uat-replacements.json`, applied by `apply_environment_replacements.py`. If the file is missing, preparation fails.', 'The dry run and approval gate do not depend on the component switches.', 'Approval environment: `SYST`.'],
     confirm: ['approvers', 'uatAcceptance', 'manualUat'] },
   { id: 'prod', file: 'actuarial-it-prod.yaml', group: 'main', title: 'PROD release', env: 'prod', components: true,
     purpose: 'Prepares a production release for named stories and, after an approval gate, deploys the enabled components and records the release.',
     when: 'Only when a person starts it manually.',
     place: 'Main delivery · deploys to PROD. Not an automatic continuation of UAT.',
-    activities: ['Validate release number and stories', 'Download, combine (with exclusions), transform and sort', 'Snowflake dry run (if Snowflake content)', 'Approval gate (PROD environment)', 'Deploy enabled components in parallel', 'Merge successful components to prod and tag (if changed)'],
+    activities: ['Validate release number and stories', 'Download, combine (with exclusions), transform, apply prod-replacements.json, validate Streamlit apps and sort', 'Snowflake dry run (if Snowflake content)', 'Approval gate (PROD environment)', 'Optional scheduled hold (only if a time was given)', 'Deploy Snowflake, JS7, Data Files and Power BI in parallel, then Streamlit after Snowflake', 'Merge successful components to prod and tag (if changed)'],
     outcome: 'The enabled components with content are deployed to PROD, and the prod branch is updated and tagged if anything changed.',
-    compNote: 'Advanced inputs such as JS7 calendars, file exclusions and "dry run only" are explained in the PROD Zone and the walkthrough, not set here. This simulation shows a normal run.',
+    compNote: 'Advanced inputs such as JS7 calendars, file exclusions, "dry run only" and a scheduled deployment time are explained in the PROD Zone and the walkthrough, not set here. This simulation shows a normal run. AIST-1234 has no Streamlit app; include the sample app to see Streamlit deploy after Snowflake.',
     stages: [
       { act: 'human', name: 'Manual release run', explain: 'A person starts the run with release TRAIN-2026.12 and story AIST-1234.' },
       { act: 'auto', name: 'Validate input stories', explain: 'Checks the release number and that each story is AIST- followed by digits.' },
-      { act: 'auto', name: 'Prepare PROD deployment', explain: 'Downloads every bundle for the stories (tagging them devx_PROD), combines them (latest PR wins), applies exclusions while combining, applies PROD settings and sorts.' },
-      { act: 'auto', name: 'Snowflake dry run', cond: 'Snowflake content', explain: 'Checks the Snowflake changes would apply. It runs because the package has Snowflake content, even if Snowflake deployment is switched off.', tmpl: 'Uses the schemachange deploy template (not in this training pack).' },
+      { act: 'auto', name: 'Prepare PROD deployment', explain: 'Downloads every bundle for the stories (tagging them devx_PROD), combines them (latest PR wins), applies exclusions while combining, adjusts the package for production (built-in DEV → PROD changes, then the rules in prod-replacements.json), validates Streamlit apps and sorts.' },
+      { act: 'auto', name: 'Snowflake dry run', cond: 'Snowflake content', explain: 'Checks the Snowflake changes would apply. It runs because the package has Snowflake content, even if Snowflake deployment is switched off. It does not check Streamlit apps or the other components.', tmpl: 'Uses the schemachange deploy template with its dry-run option.' },
       { act: 'decision', name: 'Approval gate · PROD environment', explain: 'The run waits at the PROD environment. Simulated as approved. Who approves is configured outside the YAML.' },
-      { act: 'auto', name: 'Deploy Snowflake', comp: 'snowflake', cond: 'content & switched on', parallel: true, explain: 'Applies the Snowflake changes to PROD.', tmpl: 'Uses the schemachange deploy template.' },
-      { act: 'auto', name: 'Deploy JS7', comp: 'js7', cond: 'content & switched on', parallel: true, explain: 'Deploys the JS7 workflow to PROD.', tmpl: 'Uses the JS7 deploy template.' },
-      { act: 'auto', name: 'Deploy Data Files', comp: 'datafiles', cond: 'content & switched on', parallel: true, explain: 'Copies the data files to the PROD server.', tmpl: 'Uses the data-files deploy template.' },
-      { act: 'auto', name: 'Deploy Power BI', comp: 'powerbi', cond: 'content & switched on', parallel: true, explain: 'Publishes the Power BI report to PROD.', tmpl: 'Uses the Power BI deploy template.' },
-      { act: 'auto', name: 'Merge to prod branch', cond: '≥1 component succeeded', mergeStage: true, explain: 'Commits files from the components that succeeded to the prod branch and, because something changed, tags release/TRAIN-2026.12.' }
+      { act: 'auto', name: 'Scheduled hold', cond: 'a scheduled time is set', skipDefault: true, explain: 'Skipped: no scheduled deployment time was given, so deployment follows approval straight away. With a time set, the run would wait here until then (US Eastern). The hold never changes what is deployed.' },
+      { act: 'auto', name: 'Deploy Snowflake', comp: 'snowflake', cond: 'content & switched on', parallel: true, explain: 'Applies the Snowflake changes to PROD.', tmpl: 'Uses the schemachange deploy template: applies each ordered group of files in turn and stops at the first failure.' },
+      { act: 'auto', name: 'Deploy JS7', comp: 'js7', cond: 'content & switched on', parallel: true, explain: 'Deploys the JS7 workflow to PROD.', tmpl: 'Uses the JS7 deploy template: job templates are always released; calendars and schedules only when that option is on.' },
+      { act: 'auto', name: 'Deploy Data Files', comp: 'datafiles', cond: 'content & switched on', parallel: true, explain: 'Copies the data files to the PROD server.', tmpl: 'Uses the data-files deploy template: copies the bin, parm and script files to a server share.' },
+      { act: 'auto', name: 'Deploy Power BI', comp: 'powerbi', cond: 'content & switched on', parallel: true, explain: 'Publishes the Power BI report to PROD, sets its connection and refreshes it.', tmpl: 'Uses the Power BI deploy template.' },
+      { act: 'auto', name: 'Deploy Streamlit', comp: 'streamlit', cond: 'content & switched on', after: 'Snowflake', explain: 'Deploys the sample Streamlit app to PROD once Deploy Snowflake has finished (succeeded or skipped). It does not wait for JS7, Data Files or Power BI.', skipOff: 'Skipped: no Streamlit app in this run. AIST-1234 has none, so even with the switch on (the default) there is nothing to deploy. Include the sample app to see this stage run.', tmpl: 'Uses the Streamlit deploy template: replaces each app with the Snowflake command-line tool and applies its PROD grants file if there is one.' },
+      { act: 'auto', name: 'Merge to prod branch', cond: '≥1 component succeeded', mergeStage: true, explain: 'Commits files from the components that succeeded (including any Streamlit app) to the prod branch and, because something changed, tags release/TRAIN-2026.12.' }
     ],
     result: { title: 'PROD release run succeeded', body: 'The selected components were deployed to PROD (simulated). Their files were committed to the prod branch and the release was tagged. This is not business acceptance or operational sign-off.' },
-    tech: ['Manual only. No pipeline resource, so nothing links it to a UAT run.', 'There is no deployment summary stage in this pipeline.', 'Approval environment: `PROD`; skipped with `dryRunOnly`.'],
-    confirm: ['approvers', 'whoRuns', 'policyOrder'] },
+    tech: ['Manual only. No pipeline resource, so nothing links it to a UAT run.', 'Extra environment rules come from `prod-replacements.json`, applied after the built-in DEV → PROD transformation; the step is skipped if the file is missing.', 'Optional `scheduledDeployTime` holds deployment after approval until a US Eastern time; this simulation shows a run without one.', 'There is no deployment summary stage in this pipeline.', 'Approval environment: `PROD`; skipped with `dryRunOnly`.'],
+    confirm: ['approvers', 'whoRuns', 'policyOrder', 'schedule'] },
   { id: 'prod-revert', file: 'actuarial-it-prod-revert.yaml', group: 'recovery', title: 'PROD revert (recovery)', env: 'prod',
     purpose: 'Puts back earlier versions of some Snowflake objects in PROD, using the "before" content of a story\'s bundles.',
     when: 'Only when a person starts it manually, as part of the team\'s recovery process.',
@@ -2101,14 +2179,14 @@ DA.PIPELINES = [
     banner: 'Recovery pipeline: never run outside the team\'s process. This simulation shows its default run, which is a dry run only.',
     stages: [
       { act: 'human', name: 'Manual revert run', explain: 'A person starts the revert for AIST-1234 with the default settings: selected files, dry run only.' },
-      { act: 'auto', name: 'Download before-pr & identify files', explain: 'Downloads the story\'s bundles (tagging them devx_PROD), uses their Snowflake content, compares before and after, and selects modified or removed files. New files would need a manual DROP.' },
-      { act: 'auto', name: 'Transform & sort revert package', explain: 'Swaps DEV settings for PROD and sorts the files.' },
-      { act: 'auto', name: 'Dry run validation', explain: 'Checks the revert would apply, without applying it.', tmpl: 'Uses the schemachange deploy template (not in this training pack).' },
+      { act: 'auto', name: 'Download before-pr & identify files', explain: 'Downloads the story\'s bundles (tagging them devx_PROD), uses their Snowflake SQL content, compares before and after, and selects modified or removed files. New files would need a manual DROP. Streamlit apps and storage-integration files are not included.' },
+      { act: 'auto', name: 'Transform & sort revert package', explain: 'Swaps DEV settings for PROD using its own built-in rules and sorts the files. It does not apply prod-replacements.json.' },
+      { act: 'auto', name: 'Dry run validation', explain: 'Checks the revert would apply, without applying it.', tmpl: 'Uses the schemachange deploy template with its dry-run option.' },
       { act: 'auto', name: 'Deploy revert to PROD', skipDefault: true, cond: 'not dry run only', explain: 'Skipped: "dry run only" is on by default, so nothing is deployed.' }
     ],
     result: { title: 'Revert dry run succeeded', body: 'A revert package was prepared and dry-run successfully (simulated). Nothing was deployed and the prod branch was not changed. The downloaded bundles were still tagged for PROD.' },
-    tech: ['Inputs: `jiraStory`, `prNumber` (blank = first PR\'s before-pr), `revertScope` (`SELECTED` or `ALL`), `filesToRevert`, `dryRunOnly` (default `true`).', 'Header comment: only R__ scripts can be reverted; V__ migrations cannot. Files that were new cannot be removed.', 'A full run deploys as a deployment job on environment `PROD`, records the revert and updates the prod branch if anything changed. It creates no tag.'],
-    confirm: ['whoRuns', 'support', 'manualDrop', 'revertEnv'] },
+    tech: ['Inputs: `jiraStory`, `prNumber` (blank = first PR\'s before-pr), `revertScope` (`SELECTED` or `ALL`), `filesToRevert`, `dryRunOnly` (default `true`).', 'Header comment: only R__ scripts can be reverted; V__ migrations cannot. Files that were new cannot be removed.', 'It does not deploy Streamlit apps, skips `R__integration_*` files and does not apply `prod-replacements.json`, so it does not restore every PROD-specific value.', 'A full run deploys as a deployment job on environment `PROD`, records the revert and updates the prod branch if anything changed. It creates no tag.'],
+    confirm: ['whoRuns', 'support', 'manualDrop', 'revertEnv', 'revertRepl'] },
   { id: 'package-test', file: 'actuarial-it-cloudsmith-package-test.yaml', group: 'recovery', title: 'Cloudsmith package test',
     purpose: 'Builds test bundles for every merged PR of one story so they can be reviewed.',
     when: 'Only when a person starts it manually, giving a Jira story.',
@@ -2122,7 +2200,7 @@ DA.PIPELINES = [
       { act: 'auto', name: 'Upload each PR bundle to Cloudsmith', skipDefault: true, cond: 'upload option on', explain: 'Skipped: the "Upload generated bundles to Cloudsmith" option is off by default.' }
     ],
     result: { title: 'Test bundles published', body: 'Test bundles for AIST-1234 are available as pipeline artifacts for review (simulated). Nothing was uploaded to Cloudsmith and nothing was deployed.' },
-    tech: ['`uploadToCloudsmith` defaults to `false`. When it is on, bundles use the same package name and version scheme as real packaging bundles (discrepancy register item i).', 'The file\'s header comment says it never uploads; the configuration allows an optional upload (discrepancy register item i).'] },
+    tech: ['`uploadToCloudsmith` defaults to `false`. When it is on, bundles use the same package name and version scheme as real packaging bundles.', 'The file\'s header comment now describes the optional upload correctly (discrepancy register item i is addressed in the current file).', 'An optional `prNumber` input packages a story that was rebase-merged as one PR. Story forms such as `AIST_1234` are accepted and written as `AIST-1234`.'] },
   { id: 'cd-skeleton', file: 'azure-pipeline-CD.yaml', group: 'support', title: 'Generic CD skeleton', skeleton: true,
     purpose: 'A generic template skeleton. It downloads and extracts files in three stages; its deployment steps are placeholders, so it deploys nothing.',
     when: 'It declares an automatic trigger when a pipeline called actuarial-it-snowflake-azure-pipeline-CI completes on main (tags v-*). Whether it is registered or active is not known.',
@@ -2160,10 +2238,47 @@ DA.PIPELINES = [
     stages: [
       { act: 'human', name: 'Manual run', explain: 'A person starts the pipeline for a reports folder in the repository.' },
       { act: 'auto', name: 'Stage Power BI reports from repo', explain: 'Collects the report projects from the folder (not from Cloudsmith) into a package.' },
-      { act: 'auto', name: 'Deploy Power BI to DEV', explain: 'Publishes up to one report (the default) to the DEV workspace. Refresh after publish is off by default.', tmpl: 'Uses the Power BI deploy template (not in this training pack).' }
+      { act: 'auto', name: 'Deploy Power BI to DEV', explain: 'Publishes up to one report (the default) to the DEV workspace. Refresh after publish is off by default.', tmpl: 'Uses the Power BI deploy template.' }
     ],
     result: { title: 'DEV publish completed', body: 'A report was published to the DEV Power BI workspace for testing (simulated). Nothing was deployed to UAT or PROD.' },
-    tech: ['Defaults: `maxReports` 1, `refreshAfterPublish` false. Source is a repository folder, not a Cloudsmith bundle.', 'Some connection-binding parameters are declared but not passed to the template, so they have no effect in this file.'] }
+    tech: ['Defaults: `maxReports` 1, `refreshAfterPublish` false. Source is a repository folder, not a Cloudsmith bundle.', 'Some connection-binding parameters are declared but not passed to the template, so they have no effect in this file.'] },
+  { id: 'infra-ci', file: 'snowflake-aura-storage-integration-CI.yaml', group: 'infra', title: 'Infrastructure CI (Terraform)',
+    purpose: 'Checks Terraform infrastructure code and publishes it as a versioned artifact. It does not deploy anything.',
+    when: 'Automatically, when files in the infrastructure folders change on main (the file also lists one feature branch). Not on pull requests.',
+    place: 'Infrastructure delivery · separate from the application route · validates and packages only.',
+    activities: ['Read a Jira story from the branch or commit', 'Check Terraform formatting', 'Initialise and validate the Terraform configuration', 'Zip the infrastructure code', 'Publish the Terraform artifact'],
+    outcome: 'A validated, versioned Terraform artifact is published. Nothing is deployed.',
+    stages: [
+      { act: 'auto', name: 'Run starts (infrastructure change)', explain: 'A change to the infrastructure folders starts the run. The fictional application story AIST-1234 plays no part here.' },
+      { act: 'auto', name: 'Extract Jira number', explain: 'Reads a Jira story from the branch name or commit message, or uses NO-JIRA, and adds it to the run name.' },
+      { act: 'auto', name: 'Check Terraform formatting', explain: 'Checks that every Terraform file follows the standard layout.' },
+      { act: 'auto', name: 'Validate Terraform configuration', explain: 'Initialises Terraform without connecting to any stored state, then checks that the configuration is valid.' },
+      { act: 'auto', name: 'Package infrastructure code', explain: 'Zips the infrastructure folder into one archive.' },
+      { act: 'outcome', name: 'Publish Terraform artifact', explain: 'Uploads the archive as a versioned artifact, ready for the infrastructure CD pipeline.', tmpl: 'Uses the shared golden-bricks artifact upload template (not in this training pack).' }
+    ],
+    result: { title: 'Terraform artifact published', body: 'The infrastructure code passed its format and validation checks and was published as a versioned artifact (simulated). Nothing was deployed. The infrastructure CD pipeline starts next.' },
+    tech: ['Trigger on `main` and one feature branch, for changes under `IAC/snowflake-aura-storage-integration/` and `IAC/bootstrap/`; `pr: none`.', 'Steps: `terraform fmt -check -recursive`, `terraform init -backend=false`, `terraform validate`, a zip of `IAC/`, and an upload as a raw artifact versioned by build number. The stage name mentions Cloudsmith; the upload itself is done by an external shared template.', 'What the Terraform code creates is not in the training pack, so the Academy does not describe it.'],
+    confirm: ['infraChecks'] },
+  { id: 'infra-cd', file: 'snowflake-aura-storage-integration-CD.yaml', group: 'infra', title: 'Infrastructure CD (Terraform)',
+    purpose: 'Applies the published Terraform artifact to DEV and then, for a main-branch build, to PROD in the same run.',
+    when: 'Automatically, when the infrastructure CI pipeline completes.',
+    place: 'Infrastructure delivery · separate from the application route · PROD follows DEV in the same run (main only), behind the PROD environment checks.',
+    activities: ['Start after the infrastructure CI run', 'DEV: download the artifact, prepare Terraform state, plan and apply', 'PROD environment gate (only if DEV succeeded and the source branch is main)', 'PROD: download, prepare state, plan and apply'],
+    outcome: 'The infrastructure code is applied to DEV and, for a main-branch build, to PROD.',
+    banner: 'A different route from the application release: here PROD follows DEV automatically in the same run (main only, after the PROD environment checks). Application PROD releases are always started separately by a person.',
+    stages: [
+      { act: 'auto', name: 'Run starts (after infrastructure CI)', explain: 'Starts automatically when the infrastructure CI run completes, using the artifact version that run published.' },
+      { act: 'auto', name: 'DEV: download Terraform artifact', explain: 'Downloads and unpacks the versioned Terraform archive.', tmpl: 'Uses the shared golden-bricks artifact download template (not in this training pack).' },
+      { act: 'auto', name: 'DEV: prepare Terraform state', explain: 'Runs a bootstrap script that prepares where Terraform keeps its state for the non-production environment. The script is not in the training pack.' },
+      { act: 'auto', name: 'DEV: plan and apply', explain: 'Plans the infrastructure changes and applies them to DEV (non-production).' },
+      { act: 'decision', name: 'PROD environment gate', cond: 'DEV succeeded & main branch', explain: 'The PROD stage runs only if DEV succeeded and the CI run came from main. It is a deployment job on the Azure DevOps PROD environment, so the checks configured there apply. Simulated as passed; who approves is configured outside the YAML.' },
+      { act: 'auto', name: 'PROD: download and prepare state', explain: 'Downloads the same artifact version and prepares the production Terraform state.' },
+      { act: 'auto', name: 'PROD: plan and apply', explain: 'Plans the infrastructure changes and applies them to PROD.' },
+      { act: 'outcome', name: 'Infrastructure applied', explain: 'DEV and PROD received the same version of the infrastructure code.' }
+    ],
+    result: { title: 'Infrastructure applied to DEV and PROD', body: 'The Terraform artifact was applied to DEV and then, because this simulated run came from main, to PROD after the PROD environment checks (simulated). This is not the application release route, and nothing in UAT changed.' },
+    tech: ['`trigger: none`, `pr: none`; pipeline-resource trigger when `snowflake-aura-storage-integration-CI` completes (any branch).', 'Stage `DEV`: deployment job on environment `DEV`; Terraform plan and apply for the non-production environment. A run option, `requireSnowflakeTrust` (default `false`), makes the run fail if the Snowflake trust values in its variable group are blank.', 'Stage `PROD`: `dependsOn: DEV`; runs only if DEV succeeded and the CI run\'s source branch is `refs/heads/main`; deployment job on environment `PROD`.', 'There is no UAT stage. Builds from other branches deploy to DEV only.'],
+    confirm: ['infraChecks'] }
 ];
 </script>
 <script>
@@ -2281,6 +2396,8 @@ DA.PIPELINES = [
     merge: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M6 9c0 3 4 3 10 3"/>',
     tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 20h16"/>',
+    app: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M10.5 12.5v5l4-2.5z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
     medal: '<circle cx="12" cy="14" r="6"/><path d="M9 3l3 5 3-5M12 11.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z"/>'
   };
   function icon(name, cls) {
@@ -2303,8 +2420,8 @@ DA.PIPELINES = [
     function blankWorkspaces() { return { snowflake: { added: [], removed: [], opts: {} }, js7: { added: [], removed: [], opts: {} }, powerbi: { added: [], removed: [], opts: {} }, datafiles: { added: [], removed: [], opts: {} }, packages: { added: [], removed: [], opts: {} } }; }
     function blankDeploy() {
       return {
-        uat: { snowflake: true, js7: true, datafiles: true, powerbi: true, js7cal: false, combine: false },
-        prod: { snowflake: true, js7: true, datafiles: true, powerbi: true, js7cal: false, dryRunOnly: false, stories: ['AIST-1234'], exclude: [] }
+        uat: { snowflake: true, js7: true, datafiles: true, powerbi: true, streamlit: true, js7cal: false, combine: false, exclude: [] },
+        prod: { snowflake: true, js7: true, datafiles: true, powerbi: true, streamlit: true, js7cal: false, dryRunOnly: false, schedule: false, stories: ['AIST-1234'], exclude: [] }
       };
     }
     /** Onboarding tour state: separate from learning progress. `step` is the
@@ -3190,7 +3307,8 @@ DA.PIPELINES = [
   var archState = { filter: 'all', selected: null };
   var FILTERS = [
     { key: 'all', label: 'All', col: 'var(--text)' }, { key: 'shared', label: 'Shared', col: 'var(--accent)' },
-    { key: 'uat', label: 'UAT', col: 'var(--uat)' }, { key: 'prod', label: 'PROD', col: 'var(--prod)' }, { key: 'recovery', label: 'Recovery', col: 'var(--muted)' }
+    { key: 'uat', label: 'UAT', col: 'var(--uat)' }, { key: 'prod', label: 'PROD', col: 'var(--prod)' }, { key: 'recovery', label: 'Recovery', col: 'var(--muted)' },
+    { key: 'infra', label: 'Infrastructure', col: 'var(--accent)' }
   ];
   function stageBtn(s) {
     var a = DA.ACTIVITIES[s.act];
@@ -3205,7 +3323,7 @@ DA.PIPELINES = [
       return (i ? '<li class="arrow" aria-hidden="true"><svg viewBox="0 0 14 24"><path d="M7 1v20M2 16l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></li>' : '') + '<li data-stage-wrap="' + s.id + '">' + stageBtn(s) + '</li>';
     }).join('');
     var L = DA.LANES[route];
-    var extra = route === 'prod' ? '<p class="lane-note muted">With "dry run only": prepare and Snowflake dry run (if relevant) only; no approval, deployment, merge or tag.</p>' : '<p class="lane-note muted">No dry-run-only option. Switches apply to manual runs.</p>';
+    var extra = route === 'prod' ? '<p class="lane-note muted">With "dry run only": prepare and Snowflake dry run (if relevant) only; no approval, scheduled hold, deployment, merge or tag.</p>' : '<p class="lane-note muted">No dry-run-only option. Switches, story and PR overrides and exclusions apply to manual runs.</p>';
     return '<section class="lane lane-' + route + '" aria-labelledby="lane-' + route + '-title"><div class="lane-head"><h2 id="lane-' + route + '-title">' + icon(DA.ENVS[route].icon) + esc(L.label) + ' ' + envTag(route) + '</h2><p class="lane-sub">' + esc(L.sub) + '</p>' + extra + '<a class="text-link" href="#/dest/deployment-control">See this pipeline\'s inputs in Deployment Control</a></div><ol class="lane-col-list">' + items + '</ol></section>';
   }
   function stageDetailHTML() {
@@ -3222,7 +3340,7 @@ DA.PIPELINES = [
     var before = DA.STAGES.filter(function (s) { return s.group === 'before'; });
     var after = DA.STAGES.filter(function (s) { return s.group === 'after'; });
     var html = '<section class="screen arch" data-filter="' + archState.filter + '" aria-labelledby="screen-title">' +
-      '<div class="screen-head"><h1 id="screen-title" tabindex="-1">Architecture</h1><p>One shared route, then two separate pipelines with balanced lanes: UAT and PROD start differently, take different inputs and wait at different approval environments. Recovery sits apart. Select any stage for details.</p></div>' +
+      '<div class="screen-head"><h1 id="screen-title" tabindex="-1">Architecture</h1><p>One shared route, then two separate pipelines with balanced lanes: UAT and PROD start differently, take different inputs and wait at different approval environments. Recovery and the separate infrastructure route sit apart. Select any stage for details.</p></div>' +
       '<div class="arch-tools"><div class="filter-group" role="group" aria-labelledby="filter-label"><span class="micro muted label" id="filter-label">Highlight</span>' +
         FILTERS.map(function (x) { return '<button type="button" class="filter-btn" data-action="filter" data-route="' + x.key + '" aria-pressed="' + (archState.filter === x.key) + '" style="--f-col:' + x.col + '"><span class="dot" aria-hidden="true"></span>' + esc(x.label) + '</button>'; }).join('') +
         '</div><ul class="arch-legend" aria-label="Legend">' + ['auto', 'human', 'decision', 'outcome'].map(function (k) { return '<li>' + actPill(k) + '<span class="sr-only">: ' + esc(DA.ACTIVITIES[k].meaning) + '</span></li>'; }).join('') +
@@ -3239,8 +3357,11 @@ DA.PIPELINES = [
         '<div class="lanes">' + laneCol('uat') + laneCol('prod') + '</div>' +
         '<section class="lane lane-recovery" aria-labelledby="lane-recovery-title"><div class="lane-head"><h2 id="lane-recovery-title">' + icon('caution') + esc(DA.LANES.recovery.label) + '</h2><p class="lane-sub">' + esc(DA.LANES.recovery.sub) + '</p></div>' +
           flowRow(DA.STAGES.filter(function (s) { return s.route === 'recovery'; })) +
-          '<p class="lane-note muted">Limits (stated in the file header): only R__ repeatable scripts can be reverted; V__ migrations cannot, and newly created objects are not removed. Never a universal rollback.</p></section>' +
-        '<p class="footnote">Four more pipeline files are utilities or test pipelines, not the normal route. <a href="#/catalogue">See all nine pipelines in the Pipeline Catalogue</a>.</p>' +
+          '<p class="lane-note muted">Limits (stated in the file header): only R__ repeatable scripts can be reverted; V__ migrations cannot, and newly created objects are not removed. It does not deploy Streamlit apps, skips storage-integration files and does not apply prod-replacements.json. Never a universal rollback.</p></section>' +
+        '<section class="lane lane-infra" aria-labelledby="lane-infra-title"><div class="lane-head"><h2 id="lane-infra-title">' + icon('box') + esc(DA.LANES.infra.label) + '</h2><p class="lane-sub">' + esc(DA.LANES.infra.sub) + '</p></div>' +
+          flowRow(DA.STAGES.filter(function (s) { return s.route === 'infra'; })) +
+          '<p class="lane-note muted">Unlike the application release, where PROD is a separate run that a person starts, this Terraform route continues from DEV to PROD automatically in one run (main branch only), subject to the checks on the PROD environment. It has no UAT stage.</p></section>' +
+        '<p class="footnote">Four more pipeline files are utilities or test pipelines, not the normal route. <a href="#/catalogue">See all eleven pipelines in the Pipeline Catalogue</a>.</p>' +
       '</div><aside class="detail" id="stage-detail" aria-labelledby="detail-title"><div id="detail-live" aria-live="polite">' + stageDetailHTML() + '</div></aside></div></section>';
     return { title: 'Architecture', nav: 'architecture', html: html, mount: placeDetail };
   };
@@ -3365,16 +3486,17 @@ DA.PIPELINES = [
   function dryRunCompareHTML() {
     var rows = [
       ['Validate inputs', 'Runs', 'Runs'],
-      ['Prepare PROD package (download, tag devx_PROD, combine, transform)', 'Runs', 'Runs'],
+      ['Prepare PROD package (download, tag devx_PROD, combine, adjust for PROD, check Streamlit apps)', 'Runs', 'Runs'],
       ['Snowflake dry run', 'Runs if Snowflake content', 'Runs if Snowflake content'],
       ['Approval gate · PROD environment', 'Runs', 'Skipped'],
-      ['Deploy Snowflake, JS7, Data Files, Power BI', 'Runs (content & switch)', 'Skipped'],
+      ['Scheduled hold', 'Only if a time was given', 'Skipped'],
+      ['Deploy Snowflake, JS7, Data Files, Power BI; then Streamlit after Snowflake', 'Runs (content & switch)', 'Skipped'],
       ['Merge to prod & tag', 'Runs if ≥1 component succeeded; tag only if changed', 'Skipped']
     ];
     return '<div class="visual-card stack"><h2 class="section-title">' + icon('info') + '"Dry run only" compared with a normal run</h2>' +
       '<div class="table-wrap"><table class="data"><caption class="sr-only">Which PROD stages run in a normal run and in a dry-run-only run</caption><thead><tr><th scope="col">Stage</th><th scope="col">Normal run</th><th scope="col">Dry run only</th></tr></thead><tbody>' +
       rows.map(function (r) { return '<tr><th scope="row" style="text-transform:none;letter-spacing:0;color:var(--text-strong);font-size:.9375rem">' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td><td>' + (r[2] === 'Skipped' ? icon('skip') + ' ' : '') + esc(r[2]) + '</td></tr>'; }).join('') +
-      '</tbody></table></div><p class="small">A dry-run-only run is not a trial of JS7, Data Files or Power BI. It still leaves a trace: the bundles are tagged as fetched for PROD.</p></div>';
+      '</tbody></table></div><p class="small">A dry-run-only run is not a trial of JS7, Data Files, Power BI or Streamlit. It still leaves a trace: the bundles are tagged as fetched for PROD.</p></div>';
   }
   function recoveryHTML() {
     var oc = [
@@ -3389,7 +3511,7 @@ DA.PIPELINES = [
       '<p class="small">Each component has its own result. A release can be partly deployed: for example Snowflake succeeded while Power BI failed. In PROD, only components that succeeded have their files merged to the prod branch.</p></div>' +
       '<div class="visual-card stack"><h2 class="section-title">' + icon('caution') + 'What the revert pipeline can and cannot do</h2><div class="compare">' +
       '<div><h3>' + icon('check') + 'Can (per its configuration)</h3><ul class="yes-no"><li><span class="y">' + icon('check') + '</span>Re-apply earlier versions of Snowflake files that were modified or removed</li><li><span class="y">' + icon('check') + '</span>Dry-run first (the default stops there)</li><li><span class="y">' + icon('check') + '</span>Update the prod branch, if anything changed</li></ul></div>' +
-      '<div><h3>' + icon('close') + 'Cannot</h3><ul class="yes-no"><li><span class="n">' + icon('close') + '</span>Revert versioned (V__) migrations (stated in its header)</li><li><span class="n">' + icon('close') + '</span>Remove objects a change newly created (needs a manual DROP)</li><li><span class="n">' + icon('close') + '</span>Revert JS7, Data Files or Power BI</li><li><span class="n">' + icon('close') + '</span>Act as a universal rollback</li></ul></div></div>' +
+      '<div><h3>' + icon('close') + 'Cannot</h3><ul class="yes-no"><li><span class="n">' + icon('close') + '</span>Revert versioned (V__) migrations (stated in its header)</li><li><span class="n">' + icon('close') + '</span>Remove objects a change newly created (needs a manual DROP)</li><li><span class="n">' + icon('close') + '</span>Revert JS7, Data Files, Power BI or Streamlit apps</li><li><span class="n">' + icon('close') + '</span>Deploy storage-integration (R__integration_) files</li><li><span class="n">' + icon('close') + '</span>Restore values set by prod-replacements.json, which it does not apply</li><li><span class="n">' + icon('close') + '</span>Act as a universal rollback</li></ul></div></div>' +
       '<div class="callout boundary" role="note">' + icon('shield') + '<div><h3>If you suspect a production problem</h3><p>Stop. Do not retry or revert on your own. Follow the team\'s support and escalation process.</p></div></div></div>';
   }
 
@@ -3399,10 +3521,43 @@ DA.PIPELINES = [
   var SANDBOX_BUNDLES = [
     { story: 'AIST-1234', pr: 449, files: [['R__view_rpt_env_training.actuarial.v_reserve_summary.sql', 'snowflake'], ['reserve_summary.parm', 'datafiles']] },
     { story: 'AIST-1234', pr: 456, files: [['R__view_rpt_env_training.actuarial.v_reserve_summary.sql', 'snowflake'], ['reserve_report_refresh.workflow.json', 'js7'], ['Reserve Summary.pbip', 'powerbi'], ['reserve_summary.parm', 'datafiles']] },
-    { story: 'AIST-1250', pr: 470, files: [['R__table_rpt_env_training.actuarial.assumption_set.sql', 'snowflake'], ['assumption_load.parm', 'datafiles']] }
+    { story: 'AIST-1250', pr: 470, files: [['R__table_rpt_env_training.actuarial.assumption_set.sql', 'snowflake'], ['assumption_load.parm', 'datafiles'], ['assumption_explorer/streamlit_app.py', 'streamlit']] }
   ];
   var EXCLUDE_OPTIONS = ['*.parm', 'R__table_*', '*.pbip'];
-  var COMPS = [['snowflake', 'Snowflake'], ['js7', 'JS7'], ['datafiles', 'Data Files'], ['powerbi', 'Power BI']];
+  var UAT_EXCLUDE_OPTIONS = ['*.parm', 'R__view_*'];
+  // The five deployable components, in the order the Academy lists them.
+  // Streamlit is deployed after Snowflake, not alongside the others.
+  var COMPS = [['snowflake', 'Snowflake'], ['js7', 'JS7'], ['datafiles', 'Data Files'], ['powerbi', 'Power BI'], ['streamlit', 'Streamlit']];
+  // Packaging and bundle folders: four. Streamlit apps travel inside the Snowflake content.
+  var PACK_COMPS = COMPS.slice(0, 4);
+  function compGlyph(k) { return WS[k] ? WS[k].glyph : 'app'; }
+
+  /* ----- Environment adjustment (replacement rules) visual ---------------- */
+  // Fictional example values only. Never real server names, accounts, paths or addresses.
+  var REPL_ROWS = [
+    ['Server name', 'dev-app-01.example.test', 'uat-app-01.example.test', 'prod-app-01.example.test'],
+    ['Snowflake account reference', 'TRAINING_DEV', 'TRAINING_UAT', 'TRAINING_PROD'],
+    ['Input folder path', 'D:\\training\\dev\\inbound', 'D:\\training\\uat\\inbound', '\\\\files.example.test\\training\\inbound'],
+    ['Notification email', 'dev-team@example.test', 'uat-support@example.test', 'prod-support@example.test'],
+    ['File name', 'load_DEV_reserves.bat', 'load_UAT_reserves.bat', 'load_PROD_reserves.bat']
+  ];
+  var replEnv = 'uat'; // Deployment Control view only; not saved
+  function envAdjustHTML(env, interactive) {
+    var col = env === 'prod' ? 3 : 2, E = env === 'prod' ? 'PROD' : 'UAT';
+    var how = env === 'prod'
+      ? 'PROD: the pipeline\'s built-in DEV → PROD changes run first, then additional rules from <code>prod-replacements.json</code>. If that file were missing, the extra step would be skipped and the run would continue without those rules.'
+      : 'UAT: every rule comes from <code>uat-replacements.json</code>. If that file were missing or invalid, UAT preparation would fail.';
+    var toggle = interactive ? '<div class="row" role="group" aria-label="Show the package adjusted for">' + ['uat', 'prod'].map(function (e) { return '<button type="button" class="btn btn-quiet" data-action="repl-env" data-env="' + e + '" aria-pressed="' + (env === e) + '">' + icon(DA.ENVS[e].icon) + 'Adjusted for ' + DA.ENVS[e].label + '</button>'; }).join('') + '</div>' : '';
+    return '<div class="artefact stack"><div class="row"><h3 style="font-size:1rem;margin:0">' + icon('gear') + 'Adjusting the package for ' + E + '</h3>' + envTag(env) + fictChip() + '</div>' +
+      (interactive ? '<p class="small">The package is built once, with DEV values inside it. Before deploying, each pipeline adjusts it for its own environment using configuration rules kept in the repository.</p>' : '') + toggle +
+      '<div class="table-wrap"><table class="data"><caption class="sr-only">Fictional example of values before and after the ' + E + ' adjustment</caption><thead><tr><th scope="col">Setting</th><th scope="col">In the package (DEV)</th><th scope="col">After ' + E + ' rules</th></tr></thead><tbody>' +
+      REPL_ROWS.map(function (row) { return '<tr><td>' + esc(row[0]) + '</td><td><code>' + esc(row[1]) + '</code></td><td><code>' + esc(row[col]) + '</code></td></tr>'; }).join('') +
+      '</tbody></table></div><p class="small">' + how + ' The shared <code>apply_environment_replacements.py</code> script reads the file at run time.</p>' +
+      (interactive ? '<div class="compare"><div><h3>' + icon('check') + 'These rules change</h3><ul class="yes-no"><li><span class="y">' + icon('check') + '</span>What the files say: server names, account references, paths, notification settings</li><li><span class="y">' + icon('check') + '</span>Some file names (for example _DEV_ becomes _UAT_)</li></ul></div>' +
+        '<div><h3>' + icon('close') + 'They do not decide</h3><ul class="yes-no"><li><span class="n">' + icon('close') + '</span>Which components are deployed</li><li><span class="n">' + icon('close') + '</span>Which stories or files are included</li><li><span class="n">' + icon('close') + '</span>The order of the stages</li><li><span class="n">' + icon('close') + '</span>Whether approval is needed</li></ul></div></div>' +
+        '<p class="small muted">Those decisions stay with the run inputs, the pipeline\'s conditions and the package contents. The values above are fictional; the real files hold real names, which the Academy never shows.</p>'
+      : '<p class="small muted">Fictional values. The rules change what the files say, not what is deployed.</p>') + '</div>';
+  }
   function wildcard(p) { return new RegExp('^' + p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'); }
   function consolidate(bundles, exclude) {
     var byName = {};
@@ -3417,15 +3572,17 @@ DA.PIPELINES = [
     var has = {}; files.filter(function (f) { return !f.excluded; }).forEach(function (f) { has[f.comp] = true; });
     var plan = [];
     var dro = env === 'prod' && cfg.dryRunOnly;
-    plan.push([env === 'uat' ? 'Prepare UAT package' : 'Validate inputs, then prepare PROD package', 'run', env === 'uat' ? 'Downloads and tags the bundle devx_SYST.' : 'Downloads and tags the bundles devx_PROD, even on a dry-run-only run.']);
-    plan.push(['Snowflake dry run', has.snowflake ? 'run' : 'skip', has.snowflake ? 'Runs because the package has Snowflake content' + (cfg.snowflake ? '.' : ', even though Snowflake deployment is switched off.') : 'No Snowflake content left in the package.']);
+    var stCheck = has.streamlit ? ' Streamlit apps are checked here, before approval.' : '';
+    plan.push([env === 'uat' ? 'Prepare UAT package' : 'Validate inputs, then prepare PROD package', 'run', (env === 'uat' ? 'Downloads and tags the bundle devx_SYST, adjusts it with uat-replacements.json' + (cfg.exclude && cfg.exclude.length ? ', then removes the manual-run exclusions.' : '.') : 'Downloads and tags the bundles devx_PROD, even on a dry-run-only run, then applies the built-in PROD changes and prod-replacements.json.') + stCheck]);
+    plan.push(['Snowflake dry run', has.snowflake ? 'run' : 'skip', has.snowflake ? 'Runs because the package has Snowflake content' + (cfg.snowflake ? '.' : ', even though Snowflake deployment is switched off.') + ' It does not check Streamlit apps.' : 'No Snowflake content left in the package.']);
     plan.push(['Approval gate · ' + (env === 'uat' ? 'SYST' : 'PROD') + ' environment', dro ? 'skip' : 'run', dro ? 'Skipped because "dry run only" is on.' : 'Runs whatever the component switches say.']);
+    if (env === 'prod') plan.push(['Scheduled hold', !dro && cfg.schedule ? 'run' : 'skip', dro ? 'Skipped: dry run only.' : cfg.schedule ? 'Waits after approval until the scheduled time (US Eastern). The components below do not change.' : 'No scheduled time: deployments start straight after approval.']);
     var anyDeploy = false;
     COMPS.forEach(function (c) {
       var ok = !dro && has[c[0]] && cfg[c[0]];
       if (ok) anyDeploy = true;
-      var why = dro ? 'Skipped: dry run only.' : !has[c[0]] ? 'Skipped: no ' + c[1] + ' content in the package.' : !cfg[c[0]] ? 'Skipped: switched off.' : (c[0] === 'js7' ? (cfg.js7cal ? 'Deploys, including calendars & schedules.' : 'Deploys; calendars & schedules stay off.') : 'Deploys.');
-      plan.push(['Deploy ' + c[1], ok ? 'run' : 'skip', why]);
+      var why = dro ? 'Skipped: dry run only.' : !has[c[0]] ? 'Skipped: no ' + c[1] + ' content in the package.' : !cfg[c[0]] ? 'Skipped: switched off.' : (c[0] === 'js7' ? (cfg.js7cal ? 'Deploys, including calendars & schedules.' : 'Deploys; calendars & schedules stay off.') : c[0] === 'streamlit' ? (cfg.snowflake && has.snowflake ? 'Deploys after Deploy Snowflake has finished.' : 'Deploys after the Snowflake stage, which is skipped here. A skipped Snowflake stage still lets Streamlit run.') : 'Deploys.');
+      plan.push(['Deploy ' + c[1] + (c[0] === 'streamlit' ? ' (after Snowflake)' : ''), ok ? 'run' : 'skip', why]);
     });
     if (env === 'uat') plan.push(['Deployment summary', 'run', 'Always published, listing each component\'s result.']);
     else plan.push(['Merge to prod & tag', anyDeploy ? 'run' : 'skip', anyDeploy ? 'If at least one component succeeds; the tag is made only if something changed.' : (dro ? 'Skipped: dry run only.' : 'Skipped: no component deploys.')]);
@@ -3437,11 +3594,13 @@ DA.PIPELINES = [
     return '<div class="visual-card stack"><h2 class="section-title">' + icon('tower') + 'Run inputs, side by side <span class="chip">Defaults from the YAML</span></h2>' +
       '<p class="small">Two separate pipelines with equal standing, but different input sets.</p>' +
       '<div class="inputs-pair"><section class="inputs-panel uat" aria-labelledby="in-uat"><div class="row"><h3 id="in-uat">UAT run inputs</h3>' + envTag('uat') + '</div><p class="small muted">Only used on manual runs. Automatic runs use these defaults.</p><ul class="input-list">' +
-        li('Deploy Snowflake', U.snowflake ? 'on' : 'off') + li('Deploy JS7', 'on') + li('Deploy Data Files', 'on') + li('Deploy Power BI', 'on') + li('JS7 calendars & schedules', 'off') + li('Combine all PRs for this story', 'off') +
-        '</ul><p class="small">No story, PR, release, exclusion or dry-run input. Story and PR come from the linked CI run.</p></section>' +
+        li('Deploy Snowflake', U.snowflake ? 'on' : 'off') + li('Deploy JS7', 'on') + li('Deploy Data Files', 'on') + li('Deploy Power BI', 'on') + li('Deploy Streamlit', 'on') + li('JS7 calendars & schedules', 'off') + li('Combine all PRs for this story', 'off') +
+        li('Story override (manual runs only)', 'blank') + li('PR override (manual runs only)', 'blank') + li('Files to exclude (manual runs only)', 'none') +
+        '</ul><p class="small">No release or dry-run input. Automatic runs take the story and PR from the linked CI run and leave nothing out.</p></section>' +
       '<section class="inputs-panel prod" aria-labelledby="in-prod"><div class="row"><h3 id="in-prod">PROD run inputs</h3>' + envTag('prod') + '</div><p class="small muted">Given by the person who starts the run.</p><ul class="input-list">' +
-        li('Release number', 'required') + li('Jira stories', 'comma-separated') + li('Deploy Snowflake / JS7 / Data Files / Power BI', 'on') + li('JS7 calendars & schedules', 'off') + li('Dry run only', P.dryRunOnly ? 'on' : 'off') + li('Files to exclude', 'none') +
+        li('Release number', 'required') + li('Jira stories', 'comma-separated') + li('Deploy Snowflake / JS7 / Data Files / Power BI / Streamlit', 'on') + li('JS7 calendars & schedules', 'off') + li('Dry run only', P.dryRunOnly ? 'on' : 'off') + li('Scheduled deploy time (US Eastern)', 'blank') + li('Files to exclude', 'none') +
         '</ul></section></div></div>' +
+      '<div class="visual-card stack" id="repl-card">' + envAdjustHTML(replEnv, true) + '</div>' +
       '<div class="visual-card stack" id="sandbox"><div class="row"><h2 class="section-title" style="margin:0">' + icon('gear') + 'Try the settings</h2>' + simChip() + '</div>' +
       '<p class="small">Change the illustrative settings to see which stages would run in each pipeline. Your choices are saved until you reset this simulation or start a guided walkthrough.</p><div id="sandbox-body"></div></div>';
   }
@@ -3452,28 +3611,34 @@ DA.PIPELINES = [
       return '<li><label class="toggle"><input type="checkbox" data-action="sandbox" data-env="' + env + '" data-key="' + key + '"' + (D[env][key] ? ' checked' : '') + '><span>' + esc(label) + (sub ? '<span class="t-sub">' + esc(sub) + '</span>' : '') + '</span></label></li>';
     }
     var uatBundles = SANDBOX_BUNDLES.filter(function (b) { return b.story === 'AIST-1234' && (D.uat.combine || b.pr === 456); });
-    var uatFiles = consolidate(uatBundles, []);
+    var uatFiles = consolidate(uatBundles, D.uat.exclude);
     var prodBundles = SANDBOX_BUNDLES.filter(function (b) { return D.prod.stories.indexOf(b.story) >= 0; });
     var prodFiles = consolidate(prodBundles, D.prod.exclude);
     function fileList(files) {
-      return '<ul class="obj-list">' + files.map(function (f) { return '<li class="' + (f.excluded ? 'removed' : '') + '"><span class="nm">' + esc(f.name) + '</span><span class="chip">' + esc(f.story) + ' · PR-' + f.pr + '</span>' + (f.excluded ? '<span class="delta rem">Excluded</span>' : '') + '</li>'; }).join('') + '</ul>';
+      return '<ul class="obj-list">' + files.map(function (f) { return '<li class="' + (f.excluded ? 'removed' : '') + '"><span class="nm">' + esc(f.name) + '</span><span class="chip">' + esc(f.story) + ' · PR-' + f.pr + '</span>' + (f.comp === 'streamlit' ? '<span class="chip">' + icon('app') + 'Streamlit app</span>' : '') + (f.excluded ? '<span class="delta rem">Excluded</span>' : '') + '</li>'; }).join('') + '</ul>';
     }
     function planList(plan) {
       return '<ol class="strip">' + plan.map(function (p, i) { return '<li><span class="n" aria-hidden="true">' + (i + 1) + '</span><div class="body"><div class="row"><strong' + (p[1] === 'skip' ? ' class="skip"' : '') + '>' + esc(p[0]) + '</strong><span class="chip ' + (p[1] === 'run' ? 'st-completed' : 'st-none') + '">' + icon(p[1] === 'run' ? 'check' : 'skip') + (p[1] === 'run' ? 'Would run' : 'Skipped') + '</span></div><p class="small">' + esc(p[2]) + '</p></div></li>'; }).join('') + '</ol>';
     }
     var excl = D.prod.exclude.join(',');
+    var uexcl = D.uat.exclude.join('; ');
+    function exclBox(env, opts, note) {
+      return '<fieldset style="border:1px solid var(--line);border-radius:6px;padding:8px 12px"><legend class="small" style="padding:0 4px">' + (env === 'uat' ? 'Sample exclusions (manual run only)' : 'Sample file exclusions') + '</legend><ul class="toggle-list">' +
+        opts.map(function (p) { return '<li><label class="toggle"><input type="checkbox" data-action="sandbox-exclude" data-env="' + env + '" data-pattern="' + esc(p) + '"' + (D[env].exclude.indexOf(p) >= 0 ? ' checked' : '') + '><span><code>' + esc(p) + '</code></span></label></li>'; }).join('') +
+        '</ul><p class="small">' + note + '</p></fieldset>';
+    }
     root.innerHTML = '<div class="inputs-pair">' +
       '<section class="inputs-panel uat" aria-labelledby="sb-uat"><div class="row"><h3 id="sb-uat">UAT, as on a manual run</h3>' + envTag('uat') + '</div><ul class="toggle-list">' +
-        COMPS.map(function (c) { return tog('uat', c[0], 'Deploy ' + c[1]); }).join('') + tog('uat', 'js7cal', 'JS7 calendars & schedules', 'Optional, separate choice. Off by default.') + tog('uat', 'combine', 'Combine all PRs for this story', 'Off: only the triggering PR-456 bundle. On: PR-449 and PR-456, latest PR wins per file.') +
-        '</ul><h4>Package the run would use</h4>' + fileList(uatFiles) + '<h4>What would run</h4>' + planList(stagePlan('uat', D.uat, uatFiles)) + '</section>' +
+        COMPS.map(function (c) { return tog('uat', c[0], 'Deploy ' + c[1], c[0] === 'streamlit' ? 'Deploys after Snowflake. These AIST-1234 bundles have no Streamlit app.' : ''); }).join('') + tog('uat', 'js7cal', 'JS7 calendars & schedules', 'Optional, separate choice. Off by default.') + tog('uat', 'combine', 'Combine all PRs for this story', 'Off: only the triggering PR-456 bundle. On: PR-449 and PR-456, latest PR wins per file.') +
+        '</ul>' + exclBox('uat', UAT_EXCLUDE_OPTIONS, 'excludeFiles: <code>' + esc(uexcl || 'none') + '</code> · commas, semicolons or new lines · matches a file name or path · applied after the package is adjusted for UAT. Automatic runs never exclude files.') +
+        '<h4>Package the run would use</h4>' + fileList(uatFiles) + '<h4>What would run</h4>' + planList(stagePlan('uat', D.uat, uatFiles)) + '</section>' +
       '<section class="inputs-panel prod" aria-labelledby="sb-prod"><div class="row"><h3 id="sb-prod">PROD release</h3>' + envTag('prod') + '</div>' +
         '<p class="small">Release number <code>' + esc(DA.STORY.release) + '</code> ' + fictChip() + '</p><ul class="toggle-list">' +
         '<li><label class="toggle"><input type="checkbox" checked disabled><span>Story AIST-1234<span class="t-sub">Our story. Always included in this example.</span></span></label></li>' +
-        '<li><label class="toggle"><input type="checkbox" data-action="sandbox-story" data-story="AIST-1250"' + (D.prod.stories.indexOf('AIST-1250') >= 0 ? ' checked' : '') + '><span>Also include story AIST-1250<span class="t-sub">A second fictional story with its own bundle (PR-470).</span></span></label></li>' +
-        COMPS.map(function (c) { return tog('prod', c[0], 'Deploy ' + c[1]); }).join('') + tog('prod', 'js7cal', 'JS7 calendars & schedules', 'Optional, separate choice. Off by default.') + tog('prod', 'dryRunOnly', 'Dry run only', 'Prepare and dry-run Snowflake only. Off by default.') +
-        '</ul><fieldset style="border:1px solid var(--line);border-radius:6px;padding:8px 12px"><legend class="small" style="padding:0 4px">Sample file exclusions</legend><ul class="toggle-list">' +
-        EXCLUDE_OPTIONS.map(function (p) { return '<li><label class="toggle"><input type="checkbox" data-action="sandbox-exclude" data-pattern="' + esc(p) + '"' + (D.prod.exclude.indexOf(p) >= 0 ? ' checked' : '') + '><span><code>' + esc(p) + '</code></span></label></li>'; }).join('') +
-        '</ul><p class="small">filesToExclude: <code>' + esc(excl || '(none)') + '</code> · comma-separated</p></fieldset>' +
+        '<li><label class="toggle"><input type="checkbox" data-action="sandbox-story" data-story="AIST-1250"' + (D.prod.stories.indexOf('AIST-1250') >= 0 ? ' checked' : '') + '><span>Also include story AIST-1250<span class="t-sub">A second fictional story with its own bundle (PR-470), including a sample Streamlit app.</span></span></label></li>' +
+        COMPS.map(function (c) { return tog('prod', c[0], 'Deploy ' + c[1], c[0] === 'streamlit' ? 'Deploys after Snowflake. Only AIST-1250 has a Streamlit app.' : ''); }).join('') + tog('prod', 'js7cal', 'JS7 calendars & schedules', 'Optional, separate choice. Off by default.') + tog('prod', 'dryRunOnly', 'Dry run only', 'Prepare and dry-run Snowflake only. Off by default.') +
+        tog('prod', 'schedule', 'Set a scheduled deployment time', 'Optional. Holds deployment after approval until a US Eastern time. Blank by default.') +
+        '</ul>' + exclBox('prod', EXCLUDE_OPTIONS, 'filesToExclude: <code>' + esc(excl || '(none)') + '</code> · comma-separated · file names only · applied while bundles are combined') +
         '<h4>Consolidated package (highest PR wins per file)</h4>' + fileList(prodFiles) + '<h4>What would run</h4>' + planList(stagePlan('prod', D.prod, prodFiles)) + '</section></div>' +
       '<div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-quiet" data-action="sandbox-reset">' + icon('reset') + 'Reset simulation</button><span class="ctl-help">Puts these illustrative settings back to the YAML defaults. Your Academy progress is kept.</span></div>';
   }
@@ -3514,8 +3679,11 @@ DA.PIPELINES = [
   function walkVisual(sc, step) {
     var v = step.visual || {}, S = DA.STORY;
     function comps(env, state) {
-      return '<div class="comp-grid">' + COMPS.map(function (c) {
-        return '<div class="comp"><div class="row">' + icon(WS[c[0]].glyph) + '<strong>' + c[1] + '</strong></div><span class="chip st-completed">' + icon('stDone') + (state || 'Succeeded') + '</span>' + (c[0] === 'js7' ? '<span class="small muted">Calendars & schedules: off</span>' : '') + '</div>';
+      // Snowflake, JS7, Data Files and Power BI side by side; Streamlit after Snowflake.
+      return '<ol class="mini-flow" aria-label="Deployment order"><li><span class="mf done">Approval passed</span></li><li><span class="mf done">Snowflake · JS7 · Data Files · Power BI (side by side)</span></li><li><span class="mf">Streamlit (after Snowflake)</span></li></ol>' +
+        '<div class="comp-grid">' + COMPS.map(function (c) {
+        if (c[0] === 'streamlit') return '<div class="comp"><div class="row">' + icon('app') + '<strong>' + c[1] + '</strong></div><span class="chip st-none">' + icon('skip') + 'Skipped</span><span class="small muted">After Snowflake · no Streamlit app in this story</span></div>';
+        return '<div class="comp"><div class="row">' + icon(compGlyph(c[0])) + '<strong>' + c[1] + '</strong></div><span class="chip st-completed">' + icon('stDone') + (state || 'Succeeded') + '</span>' + (c[0] === 'js7' ? '<span class="small muted">Calendars & schedules: off</span>' : c[0] === 'powerbi' ? '<span class="small muted">' + (env === 'uat' ? 'Published; no refresh in UAT' : 'Published and refreshed') + '</span>' : '') + '</div>';
       }).join('') + '</div>';
     }
     switch (v.type) {
@@ -3523,33 +3691,43 @@ DA.PIPELINES = [
       case 'pr': return '<div class="artefact"><div class="artefact-head"><h3>' + esc(S.pr) + ' · ' + esc(S.story) + ': ' + esc(S.title) + '</h3><span class="chip">' + icon('branch') + 'feature/AIST-1234-reserve-summary → main</span></div><p class="small">4 files changed · Review requested</p><span class="chip st-progress">' + icon('stProgress') + 'Checks starting</span></div>';
       case 'checks': return '<ul class="check-list">' + PIPE['pr-validation'].stages.map(function (c) { return '<li><div class="check-btn" style="cursor:default">' + icon(v.done ? 'check' : 'dot') + '<span>' + esc(c.name) + '</span><span class="small ' + (v.done ? '' : 'muted') + '">' + (v.done ? 'Passed' : 'Checking…') + '</span></div></li>'; }).join('') + '</ul>';
       case 'merge': return '<div class="artefact"><div class="row">' + icon('merge', 'icon icon-lg') + '<h3>PR-456 merged into main</h3></div><p class="small">Reviewed and approved (simulated). The merge commit message mentions AIST-1234.</p><span class="chip">A merge is not a deployment</span></div>';
-      case 'detect': return '<div class="comp-grid">' + COMPS.map(function (c) { return '<div class="comp"><div class="row">' + icon(WS[c[0]].glyph) + '<strong>' + c[1] + '</strong></div><span class="chip st-explored">Changed · will be packaged</span></div>'; }).join('') + '</div><p class="small">Story <code>AIST-1234</code> · PR <code>456</code></p>';
+      case 'detect': return '<div class="comp-grid">' + PACK_COMPS.map(function (c) { return '<div class="comp"><div class="row">' + icon(compGlyph(c[0])) + '<strong>' + c[1] + '</strong></div><span class="chip st-explored">Changed · will be packaged</span></div>'; }).join('') + '</div><p class="small">Story <code>AIST-1234</code> · PR <code>456</code></p>';
       case 'package': return bundleTreeHTML({ snowflake: true, js7: true, datafiles: true, powerbi: true }, v.mode === 'stored');
       case 'trigger': return '<ol class="mini-flow"><li><span class="mf done">Packaging run for AIST-1234-PR-456 completes</span></li><li><span class="mf now">UAT pipeline starts automatically</span></li></ol><p class="small">Pipeline-resource trigger · no person needed for an automatic run.</p>';
       case 'params':
-        if (v.set === 'uat') return '<section class="inputs-panel uat"><div class="row"><h3>UAT run settings</h3>' + envTag('uat') + '</div><ul class="input-list"><li><span>Deploy Snowflake</span><span class="val">on</span></li><li><span>Deploy JS7</span><span class="val">on</span></li><li><span>Deploy Data Files</span><span class="val">on</span></li><li><span>Deploy Power BI</span><span class="val">on</span></li><li><span>JS7 calendars &amp; schedules</span><span class="val">off</span></li><li><span>Combine all PRs for this story</span><span class="val">off</span></li></ul><p class="small muted">Automatic run: defaults used. No story input.</p></section>';
-        return '<section class="inputs-panel prod"><div class="row"><h3>PROD run inputs</h3>' + envTag('prod') + fictChip() + '</div><ul class="input-list"><li><span>Release number</span><span class="val">' + esc(S.release) + '</span></li><li><span>Jira stories</span><span class="val">AIST-1234</span></li><li><span>Deploy Snowflake / JS7 / Data Files / Power BI</span><span class="val">on</span></li><li><span>JS7 calendars &amp; schedules</span><span class="val">off</span></li><li><span>Dry run only</span><span class="val">off</span></li><li><span>Files to exclude</span><span class="val">(none)</span></li></ul></section>';
-      case 'resolve': return '<dl class="kv"><dt>Linked CI run</dt><dd><code>AIST-1234-PR-456</code> (run name)</dd><dt>Story</dt><dd><code>AIST-1234</code></dd><dt>PR</dt><dd><code>456</code></dd></dl>';
+        if (v.set === 'uat') return '<section class="inputs-panel uat"><div class="row"><h3>UAT run settings</h3>' + envTag('uat') + '</div><ul class="input-list"><li><span>Deploy Snowflake</span><span class="val">on</span></li><li><span>Deploy JS7</span><span class="val">on</span></li><li><span>Deploy Data Files</span><span class="val">on</span></li><li><span>Deploy Power BI</span><span class="val">on</span></li><li><span>Deploy Streamlit</span><span class="val">on</span></li><li><span>JS7 calendars &amp; schedules</span><span class="val">off</span></li><li><span>Combine all PRs for this story</span><span class="val">off</span></li></ul>' +
+          '<h4 class="small" style="margin-top:8px">Manual runs only</h4><ul class="input-list"><li><span>Story and PR override</span><span class="val">not used</span></li><li><span>Files to exclude</span><span class="val">none</span></li></ul><p class="small muted">Automatic run: defaults used, story and PR from the packaging run, nothing excluded.</p></section>';
+        return '<section class="inputs-panel prod"><div class="row"><h3>PROD run inputs</h3>' + envTag('prod') + fictChip() + '</div><ul class="input-list"><li><span>Release number</span><span class="val">' + esc(S.release) + '</span></li><li><span>Jira stories</span><span class="val">AIST-1234</span></li><li><span>Deploy Snowflake / JS7 / Data Files / Power BI / Streamlit</span><span class="val">on</span></li><li><span>JS7 calendars &amp; schedules</span><span class="val">off</span></li><li><span>Dry run only</span><span class="val">off</span></li><li><span>Scheduled deploy time (US Eastern)</span><span class="val">(blank)</span></li><li><span>Files to exclude</span><span class="val">(none)</span></li></ul></section>';
+      case 'resolve': return '<dl class="kv"><dt>Linked CI run</dt><dd><code>AIST-1234-PR-456</code> (run name)</dd><dt>Story</dt><dd><code>AIST-1234</code></dd><dt>PR</dt><dd><code>456</code></dd><dt>Manual overrides</dt><dd>Not used: this is an automatic run</dd></dl>';
       case 'prepare':
-        if (v.env === 'uat') return '<ol class="mini-flow"><li><span class="mf">Download AIST-1234-PR-456</span></li><li><span class="mf">Tag devx_SYST</span></li><li><span class="mf">DEV → UAT settings</span></li><li><span class="mf">Sort Snowflake files</span></li><li><span class="mf now">UAT package ready</span></li></ol>' + bundleTreeHTML({ snowflake: true, js7: true, datafiles: true, powerbi: true }, true, 'uat-deploy-AIST-1234');
-        return '<ol class="mini-flow"><li><span class="mf">Download bundles for AIST-1234</span></li><li><span class="mf">Tag devx_PROD</span></li><li><span class="mf">Combine (latest PR wins)</span></li><li><span class="mf">Leave out exclusions</span></li><li><span class="mf">DEV → PROD settings</span></li><li><span class="mf now">PROD package ready</span></li></ol>' +
+        if (v.env === 'uat') return '<ol class="mini-flow"><li><span class="mf">Download AIST-1234-PR-456</span></li><li><span class="mf">Tag devx_SYST</span></li><li><span class="mf">Adjust for UAT (uat-replacements.json)</span></li><li><span class="mf">Exclusions (manual runs only)</span></li><li><span class="mf">Sort Snowflake files</span></li><li><span class="mf now">UAT package ready</span></li></ol>' + envAdjustHTML('uat', false) + bundleTreeHTML({ snowflake: true, js7: true, datafiles: true, powerbi: true }, true, 'uat-deploy-AIST-1234');
+        return '<ol class="mini-flow"><li><span class="mf">Download bundles for AIST-1234</span></li><li><span class="mf">Tag devx_PROD</span></li><li><span class="mf">Combine (latest PR wins)</span></li><li><span class="mf">Leave out exclusions</span></li><li><span class="mf">Built-in DEV → PROD changes</span></li><li><span class="mf">Extra rules (prod-replacements.json)</span></li><li><span class="mf">Check Streamlit apps (none here)</span></li><li><span class="mf now">PROD package ready</span></li></ol>' + envAdjustHTML('prod', false) +
           '<ul class="obj-list"><li class="changed"><span class="nm">R__view_rpt_env_training.actuarial.v_reserve_summary.sql</span><span class="chip">from PR-456 (PR-449 replaced)</span></li><li><span class="nm">reserve_report_refresh.workflow.json</span><span class="chip">PR-456</span></li><li><span class="nm">Reserve Summary.pbip</span><span class="chip">PR-456</span></li><li class="changed"><span class="nm">reserve_summary.parm</span><span class="chip">from PR-456 (PR-449 replaced)</span></li></ul>';
-      case 'dryrun': return '<div class="compare"><div><h3>' + icon('db') + 'Checked by the dry run</h3><p class="small">Snowflake changes</p><span class="chip st-completed">' + icon('stDone') + 'Passed</span></div><div><h3>' + icon('skip') + 'Not checked</h3><p class="small">JS7, Data Files, Power BI</p></div></div>';
+      case 'dryrun': return '<div class="compare"><div><h3>' + icon('db') + 'Checked by the dry run</h3><p class="small">Snowflake changes</p><span class="chip st-completed">' + icon('stDone') + 'Passed</span></div><div><h3>' + icon('skip') + 'Not checked</h3><p class="small">JS7, Data Files, Power BI, Streamlit apps</p></div></div>';
       case 'gate': return '<div class="artefact" style="border-color:var(--prod)"><div class="row">' + actPill('decision') + '<h3>Waiting at environment: ' + esc(v.envName) + '</h3></div><p class="small">Checks on this environment are configured in Azure DevOps, outside the pipeline file.</p><span class="chip st-completed">' + icon('stDone') + 'Treated as approved in this simulation</span><p class="small muted">Approver identity and policy: to confirm with the team.</p></div>';
       case 'components': return comps(v.env);
-      case 'summary': return '<div class="table-wrap"><table class="data"><caption class="sr-only">Simulated UAT deployment summary</caption><thead><tr><th scope="col">Component</th><th scope="col">Result</th></tr></thead><tbody>' + COMPS.map(function (c) { return '<tr><td>' + c[1] + '</td><td>' + icon('stDone') + ' Succeeded</td></tr>'; }).join('') + '</tbody></table></div><p class="small muted">Story AIST-1234 · PR 456 · fictional run</p>';
+      case 'summary': return '<div class="table-wrap"><table class="data"><caption class="sr-only">Simulated UAT deployment summary</caption><thead><tr><th scope="col">Component</th><th scope="col">Result</th></tr></thead><tbody>' + COMPS.map(function (c) { return '<tr><td>' + c[1] + '</td><td>' + (c[0] === 'streamlit' ? icon('skip') + ' Skipped (no Streamlit app in this story)' : icon('stDone') + ' Succeeded') + '</td></tr>'; }).join('') + '</tbody></table></div><p class="small muted">Story AIST-1234 · PR 456 · fictional run</p>';
       case 'acceptance': return '<div class="compare"><div><h3>' + actPill('outcome') + '</h3><p>Pipeline: deployment steps succeeded.</p></div><div><h3>' + actPill('human') + '</h3><p>Team: test in UAT, decide on acceptance and hand-off. Not encoded in the pipeline.</p></div></div>';
+      case 'hold': return '<ol class="mini-flow" aria-label="Where the hold sits"><li><span class="mf done">Approval gate passed</span></li><li><span class="mf now">Scheduled hold (optional)</span></li><li><span class="mf">Deploy components</span></li></ol>' +
+          '<div class="compare"><div><h3>' + icon('stDone') + 'This release</h3><p class="small">No scheduled time was given.</p><span class="chip st-completed">' + icon('check') + 'No extra wait</span><p class="small muted">Deployment starts straight after approval.</p></div>' +
+          '<div><h3>' + icon('clock') + 'If a time is given</h3><p class="small">For example <code>2026-12-18 19:00</code> ' + fictChip() + '</p><span class="chip">' + icon('clock') + 'Waits until then (US Eastern)</span><p class="small muted">Then the same components deploy. Nothing is added or removed.</p></div></div>' +
+          '<p class="small">The hold is not an approval. The approval gate has already passed, and the hold only changes when deployment starts.</p>';
       case 'manual-start': return '<div class="artefact"><div class="row">' + actPill('human') + '<h3>New run: actuarial-it-prod.yaml</h3></div><p class="small">Started by a person. Not linked to any UAT run.</p><span class="chip">Seeing a Run button is not permission to use it</span></div>';
       case 'validate': return '<ul class="obj-list"><li><span class="nm">Release number: ' + esc(S.release) + '</span><span class="chip st-completed">' + icon('check') + 'Starts with a letter or number</span></li><li><span class="nm">Story: AIST-1234</span><span class="chip st-completed">' + icon('check') + 'AIST- followed by digits</span></li></ul>';
       case 'dryrun-compare': return dryRunCompareHTML().replace('visual-card stack', 'stack');
-      case 'merge-prod': return '<ol class="mini-flow"><li><span class="mf done">Components succeeded</span></li><li><span class="mf">Commit their files to prod</span></li><li><span class="mf now">Tag release/' + esc(S.release) + '</span></li></ol><p class="small">Files only from components that Succeeded or SucceededWithIssues. No tag if nothing changed.</p>';
+      case 'merge-prod': return '<ol class="mini-flow"><li><span class="mf done">Components succeeded</span></li><li><span class="mf">Commit their files to prod</span></li><li><span class="mf now">Tag release/' + esc(S.release) + '</span></li></ol><p class="small">Files only from components that Succeeded or SucceededWithIssues, including Streamlit app folders when there are any. No tag if nothing changed.</p>';
       default: return '';
     }
   }
   function bundleTreeHTML(on, stored, title) {
     var map = { snowflake: 'snowflake/', js7: 'js7/', datafiles: 'scripts/', powerbi: 'powerbi/' };
+    // Streamlit apps travel inside the Snowflake content of a bundle; a
+    // deployment package moves them into their own streamlit/ folder.
+    if (on.streamlit) {
+      on = { snowflake: true, js7: on.js7, datafiles: on.datafiles, powerbi: on.powerbi, streamlitOnly: !on.snowflake, st: true };
+    }
     return '<div class="artefact"><div class="artefact-head"><div><p class="micro muted">' + (title ? 'Deployment package' : 'Bundle') + ' ' + fictChip() + '</p><h3 style="font-family:var(--mono);font-size:.9375rem">' + esc(title || (DA.STORY.pkg + ' · ' + DA.STORY.version)) + '</h3></div>' + (stored ? '<span class="chip st-completed">' + icon('upload') + (title ? 'Ready' : 'Stored in Cloudsmith') + '</span>' : '<span class="chip st-progress">' + icon('stProgress') + 'Assembling</span>') + '</div>' +
-      '<ul class="tree">' + COMPS.filter(function (c) { return on[c[0]]; }).map(function (c) { return '<li>' + icon('folder') + ' ' + map[c[0]] + (title ? '' : '<ul><li>before-pr/</li><li>after-pr/</li></ul>') + '</li>'; }).join('') + (title ? '' : '<li>' + icon('file') + ' manifest.json</li>') + '</ul></div>';
+      '<ul class="tree">' + PACK_COMPS.filter(function (c) { return on[c[0]]; }).map(function (c) { return '<li>' + icon('folder') + ' ' + map[c[0]] + (c[0] === 'snowflake' && on.streamlitOnly ? ' <span class="small muted">(Streamlit app only)</span>' : '') + (title ? '' : '<ul><li>before-pr/</li><li>after-pr/</li>' + (c[0] === 'snowflake' && on.st ? '<li>streamlit app folders (whole apps, before and after)</li>' : '') + '</ul>') + '</li>'; }).join('') + (title && on.st ? '<li>' + icon('folder') + ' streamlit/</li>' : '') + (title ? '' : '<li>' + icon('file') + ' manifest.json</li>') + '</ul></div>';
   }
   VIEWS.walk = function (id, stepArg) {
     var sc = SCEN[id], total = sc.steps.length, s = Store.get().scenarios[id];
@@ -3761,7 +3939,7 @@ DA.PIPELINES = [
     }
     if (w.id === 'packages') {
       var on = st.opts.comps || { snowflake: true, js7: true, datafiles: true, powerbi: true };
-      return '<div class="ba"><section><h3>Story changes ' + simChip() + '</h3><ul class="toggle-list">' + COMPS.map(function (c) { return '<li><label class="toggle"><input type="checkbox" data-action="ws-comp" data-comp="' + c[0] + '"' + (on[c[0]] ? ' checked' : '') + '><span>' + c[1] + ' files changed in PR-456</span></label></li>'; }).join('') + '</ul></section>' +
+      return '<div class="ba"><section><h3>Story changes ' + simChip() + '</h3><ul class="toggle-list">' + COMPS.map(function (c) { return '<li><label class="toggle"><input type="checkbox" data-action="ws-comp" data-comp="' + c[0] + '"' + (on[c[0]] ? ' checked' : '') + '><span>' + (c[0] === 'streamlit' ? 'A Streamlit app changed in PR-456<span class="t-sub">Not part of the story; try it to see where apps are packaged.</span>' : c[1] + ' files changed in PR-456') + '</span></label></li>'; }).join('') + '</ul></section>' +
         '<section><h3 class="after-h">Resulting bundle</h3>' + (COMPS.some(function (c) { return on[c[0]]; }) ? bundleTreeHTML(on, true) : '<p>No component files changed, so the packaging pipeline would not run at all (its trigger watches only the four component folders) and no bundle would be made.</p>') +
         '<h4>manifest.json ' + fictChip() + '</h4><dl class="kv"><dt>jiraStory</dt><dd>AIST-1234</dd><dt>prNumber</dt><dd>456</dd><dt>ciBuildId</dt><dd>(build id)</dd><dt>commit</dt><dd>(merge commit)</dd><dt>branch</dt><dd>main</dd><dt>createdUtc</dt><dd>(time)</dd></dl></section></div>' +
         '<div class="ba" style="margin-top:12px"><section><h3>before-pr (example: Snowflake view)</h3><pre class="sql">' + sqlBefore() + '</pre></section><section><h3 class="after-h">after-pr</h3><pre class="sql">' + sqlAfter() + '</pre></section></div>';
@@ -3776,7 +3954,7 @@ DA.PIPELINES = [
       visual = '<div class="ba"><section><h3>Before</h3><div class="report"><strong>Reserve Summary</strong><div class="bars" aria-hidden="true"><span style="height:60%"></span><span style="height:80%"></span><span style="height:45%"></span><span style="height:70%"></span></div><div class="pages">' + beforeList().map(function (b) { return '<span class="page">' + esc(b.name) + '</span>'; }).join('') + '</div></div></section>' +
         '<section><h3 class="after-h">After</h3><div class="report"><strong>Reserve Summary</strong><div class="bars" aria-hidden="true"><span style="height:60%"></span><span style="height:80%"></span><span style="height:45%"></span><span style="height:70%"></span><span style="height:55%"></span></div><div class="pages">' + after.filter(function (it) { return !(it.isNew && !prChangeOn); }).map(function (it) { return '<span class="page ' + (it.removed ? 'removed' : (it.added || (it.isNew && prChangeOn)) ? 'added' : '') + '">' + esc(it.name) + '</span>'; }).join('') + '</div></div></section></div>' +
         '<div class="artefact" style="margin-top:12px"><div class="row"><h3 style="font-size:1rem">Dataset connection</h3>' + simChip() + '</div><div class="row" role="group" aria-label="Show connection for environment">' + ['DEV', 'UAT', 'PROD'].map(function (e) { return '<button type="button" class="btn btn-quiet" data-action="ws-env" data-env="' + e + '" aria-pressed="' + (envSel === e) + '">' + e + '</button>'; }).join('') + '</div>' +
-        '<p class="small">Illustrative connection: <code>reserve-data-' + esc(String(envSel).toLowerCase()) + '</code> ' + fictChip() + '. The same report points at data for the environment it is deployed to. How the Power BI deploy template sets this is not in the training pack.</p></div>';
+        '<p class="small">Illustrative connection: <code>reserve-data-' + esc(String(envSel).toLowerCase()) + '</code> ' + fictChip() + '. The same report points at data for the environment it is deployed to. The Power BI deploy template sets the server, warehouse and database connection values from settings held outside the pipeline file.</p></div>';
     } else if (w.id === 'datafiles') {
       visual = '<div class="ba"><section><h3>Before</h3><ul class="obj-list">' + beforeList().map(function (b) { return itemRow(b, 'before'); }).join('') + '</ul></section><section><h3 class="after-h">After</h3><ul class="obj-list">' + after.map(function (it) { return itemRow(it, 'after'); }).join('') + '</ul></section></div>' +
         '<p class="small">In the bundle these appear under <code>scripts/</code>.</p>';
@@ -3793,8 +3971,9 @@ DA.PIPELINES = [
     var lines = [];
     if (w.id === 'packages') {
       var on = st.opts.comps || { snowflake: true, js7: true, datafiles: true, powerbi: true };
-      var n = COMPS.filter(function (c) { return on[c[0]]; }).length;
+      var n = PACK_COMPS.filter(function (c) { return on[c[0]] || (c[0] === 'snowflake' && on.streamlit); }).length;
       lines.push(n ? 'The bundle would contain ' + n + ' component folder' + (n > 1 ? 's' : '') + ', each with before-pr and after-pr content.' : 'No bundle: packaging only runs when a merge changes component folders.');
+      if (on.streamlit) lines.push('A changed Streamlit app is packaged as its whole app folder, inside the Snowflake content. The UAT and PROD pipelines check it before approval and deploy it in its own stage after Snowflake. The Snowflake dry run does not check it.');
       if (n && !on.snowflake) lines.push('With no Snowflake folder, neither the UAT nor the PROD pipeline would run a Snowflake dry run for this bundle on its own, and the revert pipeline would have nothing to revert for it.');
       if (on.snowflake) lines.push('The Snowflake folder means the UAT and PROD pipelines would run a Snowflake dry run before their approval gates.');
       return lines;
@@ -3812,7 +3991,7 @@ DA.PIPELINES = [
       if (removed) lines.push('A removed file would be missing from the "after" content. How a removed object is handled in the environment is not shown in the pipeline files; confirm with the team.');
     }
     if (w.id === 'js7') lines.push(st.opts.js7cal ? 'You switched on calendars and schedules. In the real pipelines this is a separate run setting, off by default, passed to the JS7 deploy template.' : 'Calendars and schedules stay off, as on a default run. Turning them on is a separate run setting.');
-    if (w.id === 'powerbi') lines.push('The report would be deployed to UAT or PROD with that environment\'s connection settings. A Power BI change is not checked by the Snowflake dry run.');
+    if (w.id === 'powerbi') lines.push('The report would be deployed to UAT or PROD with that environment\'s connection settings. In UAT it is published without a data refresh; in PROD it is also refreshed. A Power BI change is not checked by the Snowflake dry run.');
     if (w.id === 'datafiles') lines.push('Data files are packaged under scripts/ and copied to a server by the Data Files deployment stage. They are not checked by the Snowflake dry run.');
     return lines;
   }
@@ -3859,19 +4038,20 @@ DA.PIPELINES = [
               '<div class="pr-action"><a class="btn ' + (g.id === 'main' ? 'btn-primary' : '') + '" href="#/catalogue/' + p.id + '">Open overview & simulation<span class="sr-only">: ' + esc(p.file) + '</span></a></div></article></li>';
           }).join('') + '</ul></section>';
       }).join('') +
-      '<p class="footnote">Shared templates used by these files are explained inside the relevant simulations. They are not runnable pipelines and their source files are not in the training pack.</p></section>';
+      '<p class="footnote">Shared templates used by these files are explained inside the relevant simulations. They are not runnable pipelines. The component deploy templates are in the training pack; the code-quality, security-scan and artifact templates are not.</p></section>';
     return { title: 'Pipeline Catalogue', nav: 'catalogue', html: html };
   };
 
   var Sim = null; // active simulation controller (one at a time)
-  function simDefaults(p) { return { snowflake: true, js7: true, datafiles: true, powerbi: true }; }
+  // The story AIST-1234 has no Streamlit app, so the sample app starts left out.
+  function simDefaults(p) { return { snowflake: true, js7: true, datafiles: true, powerbi: true, streamlit: false }; }
   function simPlan(p, comps) {
     // Returns groups: arrays of stage indexes that animate together.
     var anyComp = !p.components || COMPS.some(function (c) { return comps[c[0]]; });
     var stages = p.stages.map(function (s) {
       var skip = null;
       if (s.skipDefault) skip = s.explain;
-      else if (s.comp && p.components && !comps[s.comp]) skip = 'Skipped: switched off for this simulated run.';
+      else if (s.comp && p.components && !comps[s.comp]) skip = s.skipOff || 'Skipped: switched off for this simulated run.';
       else if (s.mergeStage && !anyComp) skip = 'Skipped: no component deployed, so there is nothing to merge or tag.';
       return { s: s, skip: skip };
     });
@@ -3893,7 +4073,7 @@ DA.PIPELINES = [
       '<div class="frame"><div class="frame-visual">' +
         // Main learning activity first: the simulated run, with its controls in one bar.
         '<div class="visual-card stack" id="sim-card"><div class="row"><h2 class="section-title" style="margin:0">' + icon('play') + 'Simulated run</h2>' + simChip() + '</div>' +
-          (p.components ? '<fieldset class="sim-inputs"><legend>Components to include</legend><div class="comp-select">' + COMPS.map(function (c) { return '<label class="toggle"><input type="checkbox" data-action="sim-comp" data-comp="' + c[0] + '"' + (comps[c[0]] ? ' checked' : '') + '><span>' + c[1] + '</span></label>'; }).join('') + '</div><p class="small muted">' + esc(p.compNote) + '</p></fieldset>' : '') +
+          (p.components ? '<fieldset class="sim-inputs"><legend>Components to include</legend><div class="comp-select">' + COMPS.map(function (c) { return '<label class="toggle"><input type="checkbox" data-action="sim-comp" data-comp="' + c[0] + '"' + (comps[c[0]] ? ' checked' : '') + '><span>' + (c[0] === 'streamlit' ? 'Streamlit (sample app)' : c[1]) + '</span></label>'; }).join('') + '</div><p class="small muted">' + esc(p.compNote) + '</p></fieldset>' : '') +
           '<div class="sim-bar"><div class="sim-controls" id="sim-controls"></div><p class="small muted" id="sim-status-line"></p></div>' +
           '<ol class="sim-stages" id="sim-stages"></ol><div id="sim-result"></div></div>' +
       '</div><aside class="frame-panel" aria-label="Explanation"><div class="panel-card" id="sim-explain" aria-live="polite"></div>' +
@@ -3924,7 +4104,7 @@ DA.PIPELINES = [
       ol.innerHTML = plan.stages.map(function (x, i) {
         var st = stState(i), L = LABEL[st];
         return '<li><div class="sim-stage s-' + st + ' act-k-' + x.s.act + (x.s.skeleton ? ' skeleton' : '') + '" aria-current="' + (st === 'running' || st === 'paused' ? 'step' : 'false') + '"><span class="ic">' + (st === 'running' ? '<span class="pulse-dot" aria-hidden="true"></span>' : icon(L[0])) + '</span>' +
-          '<span class="t"><strong>' + esc(x.s.name) + '</strong><span class="row">' + actPill(x.s.act) + (x.s.cond ? '<span class="chip" style="border-style:dashed">If… ' + esc(x.s.cond) + '</span>' : '') + (x.s.parallel ? '<span class="chip">Parallel</span>' : '') + (x.s.skeleton ? '<span class="chip">Placeholder steps</span>' : '') + '</span>' +
+          '<span class="t"><strong>' + esc(x.s.name) + '</strong><span class="row">' + actPill(x.s.act) + (x.s.cond ? '<span class="chip" style="border-style:dashed">If… ' + esc(x.s.cond) + '</span>' : '') + (x.s.parallel ? '<span class="chip">Parallel</span>' : '') + (x.s.after ? '<span class="chip">After ' + esc(x.s.after) + '</span>' : '') + (x.s.skeleton ? '<span class="chip">Placeholder steps</span>' : '') + '</span>' +
           (x.skip && (st === 'skipped') ? '<span class="small muted">' + esc(x.skip) + '</span>' : '') + (x.s.tmpl ? '<span class="tmpl">' + icon('info') + ' ' + esc(x.s.tmpl) + '</span>' : '') + '</span>' +
           '<span class="state">' + L[1] + '</span></div></li>';
       }).join('');
@@ -4028,8 +4208,8 @@ DA.PIPELINES = [
     'A change starts on a branch and is proposed as a pull request; PR validation checks it before merge and deploys nothing.',
     'After merge, a separate packaging pipeline stores one bundle per story and PR in Cloudsmith.',
     'UAT and PROD are separate pipelines. UAT normally starts automatically after packaging; PROD is always started by a person.',
-    'Each pipeline prepares its own package, dry-runs Snowflake if relevant, and waits at its approval gate (SYST for UAT, PROD for PROD).',
-    'Component deployments are conditional and report separately. PROD merges successful components to the prod branch and tags the release only if something changed.',
+    'Each pipeline prepares its own package, adjusts it for its environment with rules kept in the repository, dry-runs Snowflake if relevant, and waits at its approval gate (SYST for UAT, PROD for PROD).',
+    'Component deployments are conditional and report separately; Streamlit apps deploy after Snowflake. A PROD release can hold until a scheduled time after approval. PROD merges successful components to the prod branch and tags the release only if something changed.',
     'A successful pipeline run is not testing, acceptance or sign-off. Recovery is limited and follows the team\'s process.'
   ];
   VIEWS.debrief = function () {
@@ -4861,9 +5041,15 @@ DA.PIPELINES = [
       renderSandbox(); refocus('[data-action="sandbox-story"]'); announce('Stories updated.');
     },
     'sandbox-exclude': function (el) {
-      var p = el.getAttribute('data-pattern');
-      Store.update(function (s) { var a = s.deploy.prod.exclude.filter(function (x) { return x !== p; }); if (el.checked) a.push(p); s.deploy.prod.exclude = a; });
-      renderSandbox(); refocus('[data-action="sandbox-exclude"][data-pattern="' + p + '"]'); announce('Exclusions updated.');
+      var p = el.getAttribute('data-pattern'), env = el.getAttribute('data-env') === 'uat' ? 'uat' : 'prod';
+      Store.update(function (s) { var a = s.deploy[env].exclude.filter(function (x) { return x !== p; }); if (el.checked) a.push(p); s.deploy[env].exclude = a; });
+      renderSandbox(); refocus('[data-action="sandbox-exclude"][data-env="' + env + '"][data-pattern="' + p + '"]'); announce('Exclusions updated.');
+    },
+    'repl-env': function (el) {
+      replEnv = el.getAttribute('data-env') === 'prod' ? 'prod' : 'uat';
+      var box = $('#repl-card'); if (box) box.innerHTML = envAdjustHTML(replEnv, true);
+      refocus('[data-action="repl-env"][data-env="' + replEnv + '"]');
+      announce('Showing the package adjusted for ' + (replEnv === 'prod' ? 'PROD' : 'UAT') + '.');
     },
     'sandbox-reset': function () { Store.update(function (s) { s.deploy = Store.blankDeploy(); }); renderSandbox(); refocus('[data-action="sandbox-reset"]'); announce('Deployment Control simulation reset to the YAML defaults.'); },
     'ws-pr': function (el) { var id = curWs(); Store.update(function (s) { if (el.checked) delete s.workspaces[id].opts.undoPR; else s.workspaces[id].opts.undoPR = true; }); refreshWorkspace(id); },

@@ -75,7 +75,7 @@ const skipTour = async p => { if (await p.locator('#tour[open]').count()) { awai
   await resume.click(); await page.waitForTimeout(100);
   ok((await hash(page)) === '#/dest/validation', 'Resume returns to the exact saved destination (' + await hash(page) + ')');
 
-  console.log('Simulations: all nine run to finish');
+  console.log('Simulations: every catalogue pipeline runs to finish');
   await page.evaluate(() => { window.DA.CONFIG.simStageMs = 40; });
   const ids = await page.evaluate(() => window.DA.PIPELINES.map(p => p.id));
   for (const id of ids) {
