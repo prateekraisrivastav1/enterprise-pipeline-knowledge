@@ -43,3 +43,12 @@ to run the same checks against the Design 2 (dark SaaS) redesign.
   score, no effect on badges or the 50/50 progress formula, the My Progress
   status line, Academy reset, malformed stored data, keyboard-only use, and
   layouts at 1440, 768, 375 and 320 px. Set `SHOTS=<folder>` for screenshots.
+- `node tests/pipeline-changes.js` checks the December 2026 pipeline changes:
+  the eleven-pipeline inventory against `.claude/references/pipeline-yaml-new/`,
+  the two Terraform simulations, five component controls with Streamlit after
+  Snowflake, the PROD scheduled hold, the environment replacement explanation
+  and UAT/PROD toggle, UAT manual-run exclusions, migration of older saved
+  sandbox state, walkthrough step counts and no autoplay, the infrastructure
+  lane in Architecture, recovery limits, nine knowledge-check questions, a
+  search for outdated statements, and no network requests. `SHOTS=<folder>`
+  keeps screenshots.
