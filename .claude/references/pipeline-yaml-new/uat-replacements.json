@@ -1,0 +1,143 @@
+{
+  "_comment": "UAT replacements: the complete DEV -> UAT transform applied by actuarial-it-uat.yaml (via apply_environment_replacements.py) after the Cloudsmith bundles are unzipped. Rules run in array order; order matters (the DEV->UAT word rules run before the specific rules, and email handling runs last). Add new UAT-specific rules at the end of the replacements array.",
+  "_instructions": {
+    "type": "literal = exact text replacement; word = whole-word replacement (e.g. DEV -> UAT); email = email address replacement; data/sql/js7 = variable assignment replacement (see prod-replacements.json)",
+    "filePattern": "Glob of files the rule applies to. Use ** for recursive.",
+    "excludeFilePattern": "Optional glob of files the rule must NOT apply to.",
+    "oldValue": "literal/word rules: exact text to find.",
+    "mode": "email rules: single = replace each address on its own (use for JSON); list = collapse address lists and a trailing ; or , into one address.",
+    "newValue": "Replacement text (inserted literally).",
+    "ignoreCase": "Optional (literal rules). true = case-insensitive match (default false).",
+    "keepValues": "Optional (word/email rules). Exact values (case-insensitive) protected from the replacement, e.g. the FROM email address.",
+    "scope": "Which files are processed: text extensions, streamlit-only extensions, binary extensions to skip, and UTF-8 BOM stripping.",
+    "renames": "File renames applied after all replacements.",
+    "logNoChange": "false = do not log [NO CHANGE] lines."
+  },
+  "logNoChange": false,
+  "scope": {
+    "textFileExtensions": [".sql", ".txt", ".bat", ".ps1", ".json", ".xml"],
+    "streamlitOnlyExtensions": [".py", ".yml", ".yaml", ".toml"],
+    "skipBinaryExtensions": [".pbit", ".pbix", ".xlsx", ".xls", ".zip", ".7z", ".png", ".jpg", ".gif", ".pdf", ".exe", ".dll"],
+    "stripUtf8Bom": true
+  },
+  "replacements": [
+    {
+      "id": 1,
+      "description": "Environment word DEV -> UAT (upper case, word-boundary aware)",
+      "type": "word",
+      "filePattern": "**/*",
+      "oldValue": "DEV",
+      "newValue": "UAT"
+    },
+    {
+      "id": 2,
+      "description": "Environment word dev -> uat (lower case, word-boundary aware)",
+      "type": "word",
+      "filePattern": "**/*",
+      "oldValue": "dev",
+      "newValue": "uat"
+    },
+    {
+      "id": 3,
+      "description": "Server name DCAST -> SCAST",
+      "type": "literal",
+      "filePattern": "**/*",
+      "oldValue": "DCAST",
+      "newValue": "SCAST"
+    },
+    {
+      "id": 4,
+      "description": "Server name dcast -> scast",
+      "type": "literal",
+      "filePattern": "**/*",
+      "oldValue": "dcast",
+      "newValue": "scast"
+    },
+    {
+      "id": 5,
+      "description": "Server name DCDTPHFAM01 -> SCDTPHFAM01 (case-insensitive)",
+      "type": "literal",
+      "filePattern": "**/*",
+      "oldValue": "DCDTPHFAM01",
+      "newValue": "SCDTPHFAM01",
+      "ignoreCase": true
+    },
+    {
+      "id": 6,
+      "description": "Service user actuarial-d-user -> actuarial-s-user (case-insensitive)",
+      "type": "literal",
+      "filePattern": "**/*",
+      "oldValue": "actuarial-d-user",
+      "newValue": "actuarial-s-user",
+      "ignoreCase": true
+    },
+    {
+      "id": 7,
+      "description": "Password aflactest -> AflacUAT2024",
+      "type": "literal",
+      "filePattern": "**/*",
+      "oldValue": "aflactest",
+      "newValue": "AflacUAT2024"
+    },
+    {
+      "id": 8,
+      "description": "Snowflake account devsnowflakeacct -> uatsnowflakeacct",
+      "type": "literal",
+      "filePattern": "**/*",
+      "oldValue": "devsnowflakeacct",
+      "newValue": "uatsnowflakeacct"
+    },
+    {
+      "id": 9,
+      "description": "7-Zip install path D: -> C:",
+      "type": "literal",
+      "filePattern": "**/*",
+      "oldValue": "D:\\Program Files\\7-Zip",
+      "newValue": "C:\\Program Files\\7-Zip"
+    },
+    {
+      "id": 10,
+      "description": "Email recipients (JSON files): replace each address individually so JSON list separators are preserved; keep the UAT FROM address",
+      "type": "email",
+      "mode": "single",
+      "filePattern": "**/*.json",
+      "newValue": "ldtisupportteam@aflac.com",
+      "keepValues": ["Actuarial-SCASTS01@aflac.com"]
+    },
+    {
+      "id": 11,
+      "description": "Email recipients (non-JSON files): collapse address lists and trailing ;/, into one address; keep the UAT FROM address",
+      "type": "email",
+      "mode": "list",
+      "filePattern": "**/*",
+      "excludeFilePattern": "**/*.json",
+      "newValue": "ldtisupportteam@aflac.com",
+      "keepValues": ["Actuarial-SCASTS01@aflac.com"]
+    },
+	{
+      "id": 12,
+      "description": "Stage URL for TierOne Stage aws_tierone_stage to SYST in the suffix",
+      "type": "literal",
+      "mode": "single",
+      "filePattern": "**/R__stage_act_env_source.tierone.aws_tierone_stage.sql",
+      "oldValue": "s3://ltdi-tierone-datafiles/tierone-raw-zone-uat/tokenized/",
+      "newValue": "s3://ltdi-tierone-datafiles/tierone-raw-zone-syst/tokenized/"
+    }
+  ],
+  "renames": [
+    {
+      "id": 1,
+      "description": "Rename files containing _DEV_ to _UAT_",
+      "target": "files",
+      "oldValue": "_DEV_",
+      "newValue": "_UAT_"
+    },
+    {
+      "id": 2,
+      "description": "Rename files containing _dev_ to _uat_",
+      "target": "files",
+      "oldValue": "_dev_",
+      "newValue": "_uat_"
+    }
+  ]
+}

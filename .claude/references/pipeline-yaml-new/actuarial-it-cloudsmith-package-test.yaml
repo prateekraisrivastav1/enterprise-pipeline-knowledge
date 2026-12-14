@@ -1,0 +1,217 @@
+# Manual pipeline: package repository changes for every merged PR in one story.
+# Publishes pipeline artifacts and, when uploadToCloudsmith is on, pushes each bundle to Cloudsmith.
+
+trigger: none
+pr: none
+
+parameters:
+- name: jiraStory
+  displayName: "Jira story (for example, AIST-1857)"
+  type: string
+  default: ""
+- name: prNumber
+  displayName: "PR number for a rebase-merged story   (leave as 'none' for normal merged PRs; enter a number to package all non-merge story commits on main as this PR)"
+  type: string
+  default: "none"
+- name: uploadToCloudsmith
+  displayName: "Upload generated bundles to Cloudsmith"
+  type: boolean
+  default: false
+
+pool: AflacAWSLinuxAgentPool
+
+variables:
+- group: cloudsmith-actuarial-it
+
+stages:
+- stage: PackageStory
+  displayName: "Create Story/PR Test Bundles"
+  jobs:
+  - job: BuildBundles
+    displayName: "Build Repository Bundles"
+    steps:
+    - checkout: self
+      fetchDepth: 0
+
+    - script: |
+        set -euo pipefail
+
+        # Accept AIST-123, AIST_123, aist 123, AIST123; normalize to AIST-123.
+        # Parameters arrive via env so they are never parsed as shell source.
+        STORY_INPUT="${STORY_INPUT:-}"
+        if ! echo "$STORY_INPUT" | grep -qiE '^AIST[-_ ]?[0-9]+$'; then
+          echo "##vso[task.logissue type=error]jiraStory must look like AIST-NNNN (AIST_NNNN is also accepted)."
+          exit 1
+        fi
+        STORY=$(echo "$STORY_INPUT" | sed -E 's/^[Aa][Ii][Ss][Tt][-_ ]?/AIST-/')
+        STORY_NUM="${STORY#AIST-}"
+        # Matches the story in commit messages regardless of separator (branch names may use underscores).
+        STORY_RE="AIST[-_ ]?${STORY_NUM}([^0-9]|\$)"
+        echo "##vso[task.setvariable variable=storyNorm]$STORY"
+
+        OUTPUT_ROOT="$(Build.ArtifactStagingDirectory)/cloudsmith-package-test/$STORY"
+        rm -rf "$OUTPUT_ROOT"
+        mkdir -p "$OUTPUT_ROOT"
+
+        # A completed Azure DevOps PR has a merge commit. Restricting the search to
+        # merged commits prevents ordinary commits that mention the story from being
+        # packaged as independent PR releases.
+        PR_OVERRIDE="${PR_OVERRIDE:-}"
+        case "${PR_OVERRIDE,,}" in none|n/a|"") PR_OVERRIDE="" ;; esac
+        OVERRIDE_PARENT=""
+        if [ -n "$PR_OVERRIDE" ]; then
+          if [[ ! "$PR_OVERRIDE" =~ ^[0-9]+$ ]]; then
+            echo "##vso[task.logissue type=error]prNumber must be numeric."
+            exit 1
+          fi
+          # Rebase-merged PRs leave no merge commit: use newest..oldest story commit on main.
+          mapfile -t STORY_COMMITS < <(git log origin/main --no-merges --format='%H' --grep="$STORY_RE" --extended-regexp --regexp-ignore-case)
+          MERGE_COMMITS=()
+          if [ "${#STORY_COMMITS[@]}" -gt 0 ]; then
+            NEWEST_COMMIT="${STORY_COMMITS[0]}"
+            OLDEST_COMMIT="${STORY_COMMITS[$((${#STORY_COMMITS[@]}-1))]}"
+            # The bundle is a tree diff over the whole range, so any commit in the
+            # range that is not part of the story would be packaged under this PR.
+            RANGE_COUNT=$(git rev-list --count "$OLDEST_COMMIT^1..$NEWEST_COMMIT")
+            if [ "$RANGE_COUNT" -ne "${#STORY_COMMITS[@]}" ]; then
+              echo "##vso[task.logissue type=error]The $STORY commits on main are interleaved with $((RANGE_COUNT - ${#STORY_COMMITS[@]})) unrelated commit(s); packaging them as one PR would bundle unrelated changes. Package the story without the prNumber override or split the story commits."
+              exit 1
+            fi
+            MERGE_COMMITS=("$NEWEST_COMMIT")
+            OVERRIDE_PARENT=$(git rev-parse "$OLDEST_COMMIT^1")
+          fi
+        else
+          mapfile -t MERGE_COMMITS < <(git log --all --merges --format='%H' --grep="$STORY_RE" --extended-regexp --regexp-ignore-case)
+        fi
+        if [ "${#MERGE_COMMITS[@]}" -eq 0 ]; then
+          echo "##vso[task.logissue type=error]No merged commits containing $STORY were found."
+          exit 1
+        fi
+
+        package_component() {
+          local merge_commit="$1"
+          local parent_commit="$2"
+          local source_dir="$3"
+          local bundle_dir="$4"
+          local component_dir="$5"
+          local changed_file relative_path
+
+          while IFS= read -r changed_file; do
+            [ -z "$changed_file" ] && continue
+            relative_path="${changed_file#"$source_dir/"}"
+
+            if git show "$parent_commit:$changed_file" > /dev/null 2>&1; then
+              mkdir -p "$bundle_dir/$component_dir/before-pr/$(dirname "$relative_path")"
+              git show "$parent_commit:$changed_file" > "$bundle_dir/$component_dir/before-pr/$relative_path"
+            fi
+
+            if git show "$merge_commit:$changed_file" > /dev/null 2>&1; then
+              mkdir -p "$bundle_dir/$component_dir/after-pr/$(dirname "$relative_path")"
+              git show "$merge_commit:$changed_file" > "$bundle_dir/$component_dir/after-pr/$relative_path"
+            fi
+          done < <(git diff --name-only "$parent_commit" "$merge_commit" -- "$source_dir/")
+        }
+
+        package_count=0
+        for merge_commit in "${MERGE_COMMITS[@]}"; do
+          merge_message=$(git show -s --format=%B "$merge_commit")
+          pr_number="$PR_OVERRIDE"
+          if [ -z "$pr_number" ]; then
+            pr_number=$(echo "$merge_message" | grep -oP '(?<=Merged PR )\d+' | head -1 || true)
+          fi
+          if [ -z "$pr_number" ]; then
+            pr_number=$(echo "$merge_message" | grep -oP '(?<=pull request #)\d+' | head -1 || true)
+          fi
+          if [ -z "$pr_number" ]; then
+            echo "##vso[task.logissue type=warning]Skipping $merge_commit: no PR number found in merge message."
+            continue
+          fi
+
+          parent_commit="${OVERRIDE_PARENT:-$(git rev-parse "$merge_commit^1")}"
+          bundle_dir="$OUTPUT_ROOT/PR-$pr_number"
+          rm -rf "$bundle_dir"
+          mkdir -p "$bundle_dir"
+
+          package_component "$merge_commit" "$parent_commit" snowflake "$bundle_dir" snowflake
+          package_component "$merge_commit" "$parent_commit" js7 "$bundle_dir" js7
+          package_component "$merge_commit" "$parent_commit" data "$bundle_dir" scripts
+          package_component "$merge_commit" "$parent_commit" pbi "$bundle_dir" powerbi
+
+          cat > "$bundle_dir/manifest.json" <<EOF
+        {
+          "jiraStory": "$STORY",
+          "prNumber": $pr_number,
+          "mergeCommit": "$merge_commit",
+          "parentCommit": "$parent_commit",
+          "sourceBranch": "$STORY",
+          "createdUtc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+
+          bundle_file="$OUTPUT_ROOT/actuarial-it-$STORY-PR-$pr_number.zip"
+          (cd "$bundle_dir" && zip -qr "$bundle_file" .)
+          echo "[PACKAGED] $STORY / PR-$pr_number / $bundle_file"
+          package_count=$((package_count + 1))
+        done
+
+        if [ "$package_count" -eq 0 ]; then
+          echo "##vso[task.logissue type=error]No packages were created. The matching merge commits did not contain parseable PR numbers."
+          exit 1
+        fi
+
+        echo "Created $package_count package(s) for $STORY."
+      displayName: "Package every merged PR for the story"
+      env:
+        STORY_INPUT: ${{ parameters.jiraStory }}
+        PR_OVERRIDE: ${{ parameters.prNumber }}
+
+    - task: PublishPipelineArtifact@1
+      displayName: "Publish test bundles for review"
+      inputs:
+        targetPath: "$(Build.ArtifactStagingDirectory)/cloudsmith-package-test"
+        # Pipeline artifacts are immutable within one build. Include the job
+        # attempt so a retried job can still publish its review package.
+        artifactName: "cloudsmith-package-test-$(storyNorm)-attempt-$(System.JobAttempt)"
+
+    # A runtime loop is required because the number of PRs is discovered from
+    # Git history. The static Golden Bricks template cannot expand one raw entry
+    # per PR after the pipeline has started.
+    - script: |
+        set -euo pipefail
+        STORY="$(storyNorm)"
+        OUTPUT_ROOT="$(Build.ArtifactStagingDirectory)/cloudsmith-package-test/$STORY"
+
+        : "${CLOUDSMITH_ORG:?CLOUDSMITH_ORG is not defined in the cloudsmith-actuarial-it variable group.}"
+        : "${CLOUDSMITH_REPO:?CLOUDSMITH_REPO is not defined in the cloudsmith-actuarial-it variable group.}"
+        CLOUDSMITH_TARGET="$CLOUDSMITH_ORG/$CLOUDSMITH_REPO"
+        echo "Cloudsmith target repository: $CLOUDSMITH_TARGET"
+
+        repository_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+          --header "X-Api-Key: $CLOUDSMITH_API_KEY" \
+          "https://api.cloudsmith.io/v1/repos/$CLOUDSMITH_TARGET/")
+        if [ "$repository_status" != "200" ]; then
+          echo "##vso[task.logissue type=error]Cloudsmith repository $CLOUDSMITH_TARGET is not accessible (HTTP $repository_status). Verify CLOUDSMITH_ORG, CLOUDSMITH_REPO, and token access."
+          exit 1
+        fi
+
+        python3 -m pip install --user cloudsmith-cli
+        export PATH="$HOME/.local/bin:$PATH"
+
+        shopt -s nullglob
+        for bundle in "$OUTPUT_ROOT"/actuarial-it-"$STORY"-PR-*.zip; do
+          filename=$(basename "$bundle")
+          pr_number=$(echo "$filename" | grep -oP '(?<=-PR-)\d+(?=\.zip$)')
+          package_name="actuarial-it"
+          package_version="$STORY-PR-$pr_number"
+
+          echo "[UPLOAD] $package_name version $package_version"
+          cloudsmith push raw "$CLOUDSMITH_TARGET" "$bundle" \
+            --name "$package_name" \
+            --version "$package_version"
+        done
+      displayName: "Upload each PR bundle to Cloudsmith"
+      condition: and(succeeded(), eq(${{ parameters.uploadToCloudsmith }}, true))
+      env:
+        CLOUDSMITH_API_KEY: $(CLOUDSMITH_API_KEY)
+        CLOUDSMITH_ORG: $(CLOUDSMITH_ORG)
+        CLOUDSMITH_REPO: $(CLOUDSMITH_REPO)

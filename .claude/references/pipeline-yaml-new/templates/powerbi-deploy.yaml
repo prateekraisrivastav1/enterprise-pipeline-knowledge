@@ -1,0 +1,464 @@
+# =============================================================================
+# Template: Power BI Deployment (Publish + Parameterize + Refresh)
+# =============================================================================
+# Publishes every .pbip found in the deployment artifact into the target
+# Power BI workspace, then applies the three connection parameters that are
+# COMMON TO ALL REPORTS -- ServerName, Warehouse, Database -- to each dataset
+# and (optionally) triggers a refresh.
+#
+# These three parameters correspond to the M/Power Query parameters that every
+# Actuarial report exposes so the same .pbip can point at DEV/UAT/PROD data
+# sources without being re-authored:
+#   ServerName -> the Snowflake/SQL server host   (e.g. account.snowflakecomputing.com)
+#   Warehouse  -> the compute warehouse            (e.g. ACT_PROD_WH)
+#   Database   -> the target database              (e.g. PDALDTI)
+#
+# Authentication is service-principal based (client secret). The secret is
+# mapped to an explicit env var so it stays masked in logs.
+#
+# Usage:
+#   - template: templates/powerbi-deploy.yaml
+#     parameters:
+#       environment: "PROD"
+#       artifactName: "prod-deploy-$(releaseNumber)"
+#       powerbiSubPath: "powerbi"
+#       tenantId: "$(pbi_tenant_id)"
+#       clientId: "$(pbi_client_id)"
+#       clientSecret: "$(pbi_client_secret)"
+#       workspaceId: "$(pbi_workspace_id)"
+#       # --- 3 report parameters common to ALL reports ---
+#       serverName: "$(pbi_server_name)"
+#       warehouse:  "$(pbi_warehouse)"
+#       database:   "$(pbi_database)"
+#       nameConflict: "CreateOrOverwrite"
+#       refreshAfterPublish: true
+#       deployLabel: "$(releaseNumber)"
+# =============================================================================
+
+parameters:
+  - name: environment
+    type: string
+  - name: artifactName
+    type: string
+  - name: powerbiSubPath
+    type: string
+    default: "powerbi"
+
+  # --- Service principal / workspace ---
+  - name: tenantId
+    type: string
+  - name: clientId
+    type: string
+  - name: clientSecret          # pass a secret pipeline / Key Vault-linked variable
+    type: string
+  - name: workspaceId
+    type: string
+
+  # --- The 3 parameters common to ALL reports ---
+  - name: serverName
+    type: string
+  - name: warehouse
+    type: string
+  - name: database
+    type: string
+  # --- Snowflake key-pair credentials (applied to each dataset's datasource) ---
+  # The private key is stored in Azure DevOps > Pipelines > Library > Secure files
+  # (the SAME .p8 used by schemachange). Set setDatasourceCredentials: false to
+  # skip this and rely on credentials already stored in the Power BI Service.  
+  - name: setDatasourceCredentials
+    type: boolean
+    default: true
+  # --- Pipeline-owned cloud connection (opt-in) -------------------------------
+  # Setting credentials on a connection someone ELSE created fails with 401: a
+  # cloud connection is owned by its creator, and the SP cannot be added as a
+  # user without that owner's help. If the SP creates its OWN connection it is
+  # the owner by construction, so the permission problem disappears.
+  #
+  # Left OFF by default. Turning it on creates a connection in the tenant on
+  # every run that does not find an existing match - a real side effect - so it
+  # should be enabled deliberately, not inherited.
+  - name: createOwnConnection
+    type: boolean
+    default: false
+  - name: connectionNamePrefix
+    type: string
+    default: "Snowflake-Pipeline"
+  - name: privateKeySecureFile  # e.g. "$(private_key)" - name of the secure file
+    type: string
+    default: ""
+  - name: snowflakeUser         # Snowflake login name the key belongs to
+    type: string
+    default: ""
+  - name: keyPassphrase         # passphrase for an encrypted .p8 ("" if unencrypted)
+    type: string
+    default: ""
+
+  # --- Behaviour ---
+  - name: nameConflict          # CreateOrOverwrite | Abort | Overwrite | GenerateUniqueName
+    type: string
+    default: CreateOrOverwrite
+  - name: refreshAfterPublish
+    type: boolean
+    default: true
+  - name: waitForCompletion
+    type: boolean
+    default: true
+  - name: timeoutMinutes
+    type: number
+    default: 20
+  - name: maxReports
+    type: number
+    default: 0
+  - name: connectionBindingName
+    type: string
+    default: "Aura-UAT"
+  - name: applyConnectionBinding
+    type: boolean
+    default: false
+  - name: requireConnectionBindingSuccess
+    type: boolean
+    default: false
+  - name: connectionBindingId
+    type: string
+    default: ""
+  - name: pbiToolsExecutable
+    type: string
+    default: "AUTO"
+  - name: useFabricItemApiForPbip
+    type: boolean
+    default: true
+  - name: deployLabel
+    type: string
+    default: ""
+
+steps:
+  # ---------------------------------------------------------------------------
+  # 1. Clean any previous download so we always deploy a fresh artifact
+  # ---------------------------------------------------------------------------
+  - powershell: |
+      $paths = @(
+          "$(Pipeline.Workspace)\${{ parameters.environment }}-deploy",
+          "$(Build.ArtifactStagingDirectory)\powerbi-deploy"
+      )
+      # Mirror an empty dir first: Remove-Item on WinPS 5.1 fails on paths > 260 chars.
+      $empty = Join-Path $env:AGENT_TEMPDIRECTORY "pbi-empty-$([guid]::NewGuid().ToString('N'))"
+      New-Item -ItemType Directory -Path $empty -Force | Out-Null
+      foreach ($p in $paths) {
+          if (Test-Path $p) {
+              robocopy $empty $p /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+              if ($LASTEXITCODE -ge 8) { throw "robocopy purge failed ($LASTEXITCODE): $p" }
+              Remove-Item -Path $p -Recurse -Force
+              Write-Host "  [CLEAN] Removed: $p" -ForegroundColor DarkGray
+          }
+      }
+      Remove-Item -Path $empty -Force
+      $global:LASTEXITCODE = 0
+      Write-Host "  [OK] Workspace cleaned for fresh download" -ForegroundColor Green
+
+  # ---------------------------------------------------------------------------
+  # 2. Download deployment artifact for this environment
+  # ---------------------------------------------------------------------------
+  - task: DownloadPipelineArtifact@2
+    displayName: "Download Deployment Artifact"
+    inputs:
+      buildType: current
+      artifactName: "${{ parameters.artifactName }}"
+      targetPath: '$(Pipeline.Workspace)\${{ parameters.environment }}-deploy'
+
+  # ---------------------------------------------------------------------------
+  # 3. Discover and stage deployable PBIP files
+  # ---------------------------------------------------------------------------
+  - powershell: |
+      $downloadRoot = "$(Pipeline.Workspace)\${{ parameters.environment }}-deploy"
+      $stageRoot = "$(Build.ArtifactStagingDirectory)\powerbi-deploy"
+      $subPath = "${{ parameters.powerbiSubPath }}"
+
+      if (-not (Test-Path $downloadRoot)) {
+          Write-Host "##vso[task.logissue type=warning]Artifact download path not found: $downloadRoot"
+          Write-Output "##vso[task.setvariable variable=hasPowerBI]false"
+          Write-Output "##vso[task.setvariable variable=pbixCount]0"
+          Write-Output "##vso[task.setvariable variable=pbipCount]0"
+          exit 0
+      }
+
+      $searchRoot = $downloadRoot
+      if (-not [string]::IsNullOrWhiteSpace($subPath) -and $subPath -ne ".") {
+          $candidate = Join-Path $downloadRoot $subPath
+          if (Test-Path $candidate) {
+              $searchRoot = $candidate
+          } else {
+              Write-Host "  [WARN] powerbiSubPath '$subPath' not found under artifact; searching full artifact root instead" -ForegroundColor Yellow
+          }
+      }
+
+      $pbipBundles = @()
+      $pbipFiles = @(Get-ChildItem -Path $searchRoot -Recurse -File -Filter *.pbip -ErrorAction SilentlyContinue)
+      foreach ($pbip in $pbipFiles) {
+          $bundleName = [System.IO.Path]::GetFileNameWithoutExtension($pbip.Name)
+          $bundleRoot = $pbip.Directory.FullName
+          $reportDir = Join-Path $bundleRoot "$bundleName.Report"
+          $modelDir = Join-Path $bundleRoot "$bundleName.SemanticModel"
+          if ((Test-Path $reportDir) -and (Test-Path $modelDir)) {
+              $pbipBundles += [pscustomobject]@{
+                  Name = $bundleName
+                  BundleRoot = $bundleRoot
+                  PbipPath = $pbip.FullName
+                  ReportDir = $reportDir
+                  ModelDir = $modelDir
+              }
+          }
+      }
+
+      if ($pbipBundles.Count -eq 0) {
+          Write-Host "  [SKIP] No deployable PBIP bundles found" -ForegroundColor Yellow
+          Write-Host "  [INFO] Searched root: $searchRoot" -ForegroundColor DarkGray
+          Write-Host "  [INFO] PBIX format is no longer supported - PBIP format only" -ForegroundColor DarkGray
+          Write-Output "##vso[task.setvariable variable=hasPowerBI]false"
+          Write-Output "##vso[task.setvariable variable=pbixCount]0"
+          Write-Output "##vso[task.setvariable variable=pbipCount]0"
+          exit 0
+      }
+
+      New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
+
+      # robocopy handles paths > 260 chars (e.g. CustomVisuals); Copy-Item on WinPS 5.1 does not.
+      function Copy-Tree([string]$src, [string]$dst) {
+          robocopy $src $dst /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE): $src -> $dst" }
+          $global:LASTEXITCODE = 0
+      }
+
+      foreach ($bundle in $pbipBundles) {
+          $dest = Join-Path $stageRoot $bundle.Name
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          Copy-Item -Path $bundle.PbipPath -Destination (Join-Path $dest "$($bundle.Name).pbip") -Force
+          Copy-Tree $bundle.ReportDir (Join-Path $dest "$($bundle.Name).Report")
+          Copy-Tree $bundle.ModelDir (Join-Path $dest "$($bundle.Name).SemanticModel")
+          Write-Host "  [STAGED] [PBIP-MODERN] $($bundle.Name)" -ForegroundColor DarkGray
+      }
+
+      Write-Host ""
+      Write-Host "  Total staged: $($pbipBundles.Count) PBIP bundle(s) (PBIX format no longer supported)" -ForegroundColor Green
+      Write-Output "##vso[task.setvariable variable=hasPowerBI]true"
+      Write-Output "##vso[task.setvariable variable=pbixCount]$($pbixFiles.Count)"
+      Write-Output "##vso[task.setvariable variable=pbipCount]$($pbipBundles.Count)"
+    displayName: "Stage Power BI Projects (PBIP + PBIX)"
+
+  # ---------------------------------------------------------------------------
+  # 6. Publish each .pbip, set the 3 common parameters, set key-pair
+  #    credentials on the datasource, then refresh
+  # ---------------------------------------------------------------------------
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+      $stageRoot = "$(Build.ArtifactStagingDirectory)\powerbi-deploy"
+
+      # Force TLS 1.2 for the Azure AD / Power BI HTTPS calls (WinPS 5.1 default is too old).
+      [Net.ServicePointManager]::SecurityProtocol = `
+          [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+      # Agents can carry a stale pre-installed MicrosoftPowerBIMgmt whose tokens the
+      # Fabric API rejects (401), so upgrade to the gallery's latest when it is newer.
+      $pbiInstalled = Get-Module -ListAvailable -Name MicrosoftPowerBIMgmt | Sort-Object Version -Descending | Select-Object -First 1
+      $pbiLatest = $null
+      try {
+          if (-not (Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue | Where-Object { $_.Version -ge [version]'2.8.5.201' })) {
+              Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null
+          }
+          $pbiLatest = (Find-Module -Name MicrosoftPowerBIMgmt -Repository PSGallery -ErrorAction Stop).Version
+      } catch {
+          Write-Host "  [WARN] Could not query PSGallery for MicrosoftPowerBIMgmt: $($_.Exception.Message)" -ForegroundColor Yellow
+      }
+      if (-not $pbiInstalled -or ($pbiLatest -and $pbiInstalled.Version -lt $pbiLatest)) {
+          Write-Host "  [INFO] Installing MicrosoftPowerBIMgmt $pbiLatest (installed: $(if ($pbiInstalled) { $pbiInstalled.Version } else { 'none' }))..." -ForegroundColor DarkGray
+          Install-Module -Name MicrosoftPowerBIMgmt -Scope CurrentUser -Force -AllowClobber
+          $pbiInstalled = Get-Module -ListAvailable -Name MicrosoftPowerBIMgmt | Sort-Object Version -Descending | Select-Object -First 1
+      }
+      Import-Module MicrosoftPowerBIMgmt -RequiredVersion $pbiInstalled.Version -Force
+      Write-Host "  [INFO] MicrosoftPowerBIMgmt loaded: $((Get-Module MicrosoftPowerBIMgmt.Profile).Version) from $((Get-Module MicrosoftPowerBIMgmt.Profile).ModuleBase)" -ForegroundColor DarkGray
+
+      $wsId       = "$env:PBI_WORKSPACE_ID"
+      $conflict   = "$env:PBI_NAME_CONFLICT"
+      $serverName = "$env:PBI_SERVER_NAME"
+      $warehouse  = "$env:PBI_WAREHOUSE"
+      $database   = "$env:PBI_DATABASE"
+        $boolTrueTokens = @("true","1","yes","y")
+        $doRefresh  = $boolTrueTokens -contains ("$env:PBI_REFRESH").Trim().ToLowerInvariant()
+        $doWait     = $boolTrueTokens -contains ("$env:PBI_WAIT").Trim().ToLowerInvariant()
+      $timeoutMin = [int]"$env:PBI_TIMEOUT"
+        # DISABLED: Credential parameters no longer passed
+        $setCreds   = $false  # Credential binding disabled
+        $useFabricPbip = $boolTrueTokens -contains ("$env:PBI_USE_FABRIC_PBIP").Trim().ToLowerInvariant()
+        $applyConnectionBinding = $boolTrueTokens -contains ("$env:PBI_APPLY_CONNECTION_BINDING").Trim().ToLowerInvariant()
+        $requireConnectionBinding = $boolTrueTokens -contains ("$env:PBI_REQUIRE_CONNECTION_BINDING_SUCCESS").Trim().ToLowerInvariant()
+        $connectionBindingId = "$env:PBI_CONNECTION_BINDING_ID"
+
+        Write-Host "  [CONFIG] useFabricPbip=$useFabricPbip refreshAfterPublish=$doRefresh waitForCompletion=$doWait applyConnectionBinding=$applyConnectionBinding requireConnectionBindingSuccess=$requireConnectionBinding" -ForegroundColor DarkGray
+        Write-Host "  [CONFIG] raw flags: PBI_REFRESH='$env:PBI_REFRESH' PBI_WAIT='$env:PBI_WAIT'" -ForegroundColor DarkGray
+        # [INFO] Credential binding disabled - setDatasourceCredentials always false
+        if ($applyConnectionBinding) {
+          Write-Host "  [CONFIG] connectionBindingId=$connectionBindingId" -ForegroundColor DarkGray
+        }
+
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Deploying Power BI Reports ($env:PBI_ENVIRONMENT)" -ForegroundColor Cyan
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Workspace:  $wsId" -ForegroundColor Yellow
+      Write-Host "  Parameters common to all reports:" -ForegroundColor Yellow
+      Write-Host "    ServerName = $serverName" -ForegroundColor DarkGray
+      Write-Host "    Warehouse  = $warehouse"  -ForegroundColor DarkGray
+      Write-Host "    Database   = $database"   -ForegroundColor DarkGray
+      Write-Host ""
+
+      Write-Host "--- Connecting as service principal ---" -ForegroundColor Cyan
+      $secure = ConvertTo-SecureString "$env:PBI_CLIENT_SECRET" -AsPlainText -Force
+      $cred   = New-Object System.Management.Automation.PSCredential($env:PBI_CLIENT_ID, $secure)
+      Connect-PowerBIServiceAccount -ServicePrincipal -Credential $cred -TenantId $env:PBI_TENANT_ID | Out-Null
+      Write-Host "  [OK] Authenticated" -ForegroundColor Green
+      Write-Host ""
+
+        $pbipBundles = @(
+          Get-ChildItem -Path $stageRoot -Directory -ErrorAction SilentlyContinue |
+          Where-Object {
+            (Test-Path (Join-Path $_.FullName "$($_.Name).pbip")) -and
+            (Test-Path (Join-Path $_.FullName "$($_.Name).Report")) -and
+            (Test-Path (Join-Path $_.FullName "$($_.Name).SemanticModel"))
+          }
+        )
+      # PBIX format no longer supported - PBIP format only
+      # $pbixFiles = @(Get-ChildItem -Path $stageRoot -File -Filter *.pbix | Sort-Object Name)
+      $pbixFiles = @()  # Empty for PBIP-only mode
+      $failed = @()
+
+      # Flatten nested / aggregate exceptions so the REAL cause is surfaced
+      # instead of the generic "One or more errors occurred." wrapper.
+      # Load shared function library to keep inline script under Azure DevOps INPUT_SCRIPT limits.
+        $libCandidates = @(
+          (Join-Path "$(Pipeline.Workspace)" "${{ parameters.environment }}-deploy\templates\powerbi-deploy-lib.ps1"),
+          (Join-Path "$(Build.SourcesDirectory)" "pipelines\templates\powerbi-deploy-lib.ps1"),
+          (Join-Path "$(Build.SourcesDirectory)" "templates\powerbi-deploy-lib.ps1"),
+          (Join-Path "$(System.DefaultWorkingDirectory)" "pipelines\templates\powerbi-deploy-lib.ps1"),
+          (Join-Path "$(System.DefaultWorkingDirectory)" "templates\powerbi-deploy-lib.ps1"),
+          (Join-Path "$(Pipeline.Workspace)" "s\pipelines\templates\powerbi-deploy-lib.ps1"),
+          (Join-Path "$(Pipeline.Workspace)" "s\templates\powerbi-deploy-lib.ps1")
+        )
+        $libPath = $libCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        if (-not $libPath) {
+          throw "Power BI deploy function library not found. Checked: $($libCandidates -join '; ')."
+        }
+        . $libPath
+
+        if ($useFabricPbip -and $pbipBundles.Count -gt 0) {
+          Write-Host "--- Deploying modern PBIP bundles via Fabric Item API ---" -ForegroundColor Cyan
+          foreach ($bundle in $pbipBundles) {
+            $reportName = $bundle.Name
+            Write-Host "==========================================" -ForegroundColor Cyan
+            Write-Host "  PBIP Bundle: $reportName" -ForegroundColor Cyan
+            Write-Host "==========================================" -ForegroundColor Cyan
+            try {
+              $result = Publish-ModernPbipViaFabric `
+                -WorkspaceId $wsId `
+                -BundleRoot $bundle.FullName `
+                -ReportName $reportName `
+                -TargetEnvironment "$env:PBI_ENVIRONMENT" `
+                -ServerName $serverName `
+                -Warehouse $warehouse `
+                -Database $database `
+                -TimeoutMinutes $timeoutMin
+
+              Write-Host "  [FABRIC] semanticModelId=$($result.semanticModelId) reportId=$($result.reportId)" -ForegroundColor DarkGray
+              Write-Host "  [OK] PBIP deployed" -ForegroundColor Green
+
+              Invoke-PostPublishDatasetOps `
+                -WorkspaceId $wsId `
+                -DatasetId $result.semanticModelId `
+                -ReportName $reportName `
+                -ServerName $serverName `
+                -Warehouse $warehouse `
+                -Database $database `
+                -SetCredentials $setCreds `
+                -SnowflakeUser $sfUser `
+                -SnowflakeKeyPath $sfKeyPath `
+                -SnowflakeKeyPassphrase $sfKeyPass `
+                -ApplyConnectionBinding $applyConnectionBinding `
+                -ConnectionBindingId $connectionBindingId `
+                -RequireConnectionBindingSuccess $requireConnectionBinding `
+                -DoRefresh $doRefresh `
+                -DoWait $doWait `
+                -TimeoutMinutes $timeoutMin
+            } catch {
+              $detail = Get-ErrorDetail $_
+              Write-Host "##vso[task.logissue type=error]$reportName failed (PBIP/Fabric): $detail"
+              $failed += $reportName
+            }
+            Write-Host ""
+          }
+        }
+        elseif ($pbipBundles.Count -gt 0) {
+          Write-Host "  [WARN] Found $($pbipBundles.Count) PBIP bundle(s) but useFabricItemApiForPbip=false; PBIP bundles were not deployed." -ForegroundColor Yellow
+        }
+
+      Disconnect-PowerBIServiceAccount | Out-Null
+
+      if ($failed.Count -gt 0) {
+          Write-Host "  [FAIL] $($failed.Count) report(s) failed: $($failed -join ', ')" -ForegroundColor Red
+          exit 1
+      }
+      Write-Host "  [OK] Deployment completed. PBIP deployed: $($pbipBundles.Count) (PBIX format no longer supported)" -ForegroundColor Green
+    displayName: "Publish + Parameterize + Refresh Reports"
+    condition: and(succeeded(), eq(variables['hasPowerBI'], 'true'))
+    env:
+      # NOTE: this script body must contain NO ${{ }} template expressions.
+      # A single ${{ }} makes Azure DevOps treat the WHOLE multi-line script as
+      # one template expression, which then blows the 21000-character limit
+      # ("Exceeded max expression length 21000"). Everything the script needs is
+      # passed in as an env var and read via $env: instead.
+      PBI_ENVIRONMENT: ${{ parameters.environment }}
+      PBI_CLIENT_SECRET: ${{ parameters.clientSecret }}
+      PBI_CLIENT_ID: ${{ parameters.clientId }}
+      PBI_TENANT_ID: ${{ parameters.tenantId }}
+      PBI_WORKSPACE_ID: ${{ parameters.workspaceId }}
+      PBI_SERVER_NAME: ${{ parameters.serverName }}
+      PBI_WAREHOUSE: ${{ parameters.warehouse }}
+      PBI_DATABASE: ${{ parameters.database }}
+      PBI_NAME_CONFLICT: ${{ parameters.nameConflict }}
+      PBI_REFRESH: ${{ parameters.refreshAfterPublish }}
+      PBI_WAIT: ${{ parameters.waitForCompletion }}
+      PBI_TIMEOUT: ${{ parameters.timeoutMinutes }}
+      PBI_USE_FABRIC_PBIP: ${{ parameters.useFabricItemApiForPbip }}
+      PBI_APPLY_CONNECTION_BINDING: ${{ parameters.applyConnectionBinding }}
+      PBI_REQUIRE_CONNECTION_BINDING_SUCCESS: ${{ parameters.requireConnectionBindingSuccess }}
+      PBI_CONNECTION_BINDING_ID: ${{ parameters.connectionBindingId }}
+
+
+  # ---------------------------------------------------------------------------
+  # 5. Summary
+  # ---------------------------------------------------------------------------
+  - powershell: |
+      # Same rule as step 4: no template expressions inside the script body.
+      # Values come in through the env block below so this script is never
+      # treated as a single template expression.
+      # (Note: a "#" here is a PowerShell comment, NOT a YAML one - Azure
+      # DevOps still parses template syntax inside it, so the literal
+      # curly-brace expression form must not appear even in these comments.)
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Power BI Deployment Summary ($env:PBI_ENVIRONMENT)" -ForegroundColor Cyan
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Label:      $env:PBI_DEPLOY_LABEL" -ForegroundColor Yellow
+      Write-Host "  Workspace:  $env:PBI_WORKSPACE_ID" -ForegroundColor Yellow
+      Write-Host "  PBIP:       $(pbipCount)" -ForegroundColor Green
+      Write-Host "  PBIX:       $(pbixCount)" -ForegroundColor Green
+      Write-Host ""
+      Write-Host "  Common report parameters applied:" -ForegroundColor Cyan
+      Write-Host "    ServerName = $env:PBI_SERVER_NAME" -ForegroundColor DarkGray
+      Write-Host "    Warehouse  = $env:PBI_WAREHOUSE"  -ForegroundColor DarkGray
+      Write-Host "    Database   = $env:PBI_DATABASE"   -ForegroundColor DarkGray
+      Write-Host "==========================================" -ForegroundColor Cyan
+    displayName: "Power BI Deployment Summary"
+    condition: succeededOrFailed()
+    env:
+      PBI_ENVIRONMENT: ${{ parameters.environment }}
+      PBI_DEPLOY_LABEL: ${{ parameters.deployLabel }}
+      PBI_WORKSPACE_ID: ${{ parameters.workspaceId }}
+      PBI_SERVER_NAME: ${{ parameters.serverName }}
+      PBI_WAREHOUSE: ${{ parameters.warehouse }}
+      PBI_DATABASE: ${{ parameters.database }}

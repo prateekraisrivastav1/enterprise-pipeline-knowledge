@@ -1,0 +1,82 @@
+trigger:
+  branches:
+    include:
+    - main
+    - AIST-2505
+  paths:
+    include:
+    - IAC/snowflake-aura-storage-integration/*
+    - IAC/bootstrap/*
+
+pr: none
+
+pool: AflacAWSLinuxAgentPool
+
+resources:
+  repositories:
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+
+variables:
+- name: componentName
+  value: 'actuarial-it-snowflake'
+- name: asCode
+  value: '7987737'
+- name: applicationName
+  value: 'actuarial-data-warehouse-adw'
+- name: artifactRepoPath
+  value: actuarial-data-warehouse-adw-generic-prod
+- name: terraformVersion
+  value: '1.17.2'
+- name: stackPath
+  value: '$(Build.SourcesDirectory)/IAC/snowflake-aura-storage-integration'
+
+stages:
+- stage: ValidateAndPublish
+  displayName: "Validate and Publish Terraform to Cloudsmith"
+  jobs:
+  - job: PublishTerraform
+    displayName: "Validate and upload Terraform template"
+    steps:
+    - script: |
+        BRANCH_NAME="$(Build.SourceBranchName)"
+        COMMIT_MESSAGE=$(git log -1 --pretty=%B)
+        JIRA_NUMBER=$(echo "$BRANCH_NAME $COMMIT_MESSAGE" | grep -oP 'AIST-[0-9]+' | head -1 || true)
+        if [ -z "$JIRA_NUMBER" ]; then
+          JIRA_NUMBER="NO-JIRA"
+        fi
+        echo "Extracted JIRA Number: $JIRA_NUMBER"
+        echo "##vso[build.updatebuildnumber]${JIRA_NUMBER}_$(Build.BuildNumber)"
+      displayName: "Extract JIRA Number"
+
+    - task: TerraformInstaller@1
+      displayName: "Install Terraform $(terraformVersion)"
+      inputs:
+        terraformVersion: '$(terraformVersion)'
+
+    - script: |
+        set -e
+        cd "$(stackPath)"
+        terraform fmt -check -recursive
+        terraform init -backend=false
+        terraform validate
+      displayName: "Terraform fmt and validate"
+
+    - task: ArchiveFiles@2
+      displayName: "Zip Terraform Templates"
+      inputs:
+        rootFolderOrFile: '$(Build.SourcesDirectory)/IAC'
+        includeRootFolder: false
+        archiveType: 'zip'
+        archiveFile: '$(Build.ArtifactStagingDirectory)/snowflake-aura-storage-integration-terraform.zip'
+        replaceExistingArchive: true
+
+    - template: bricks/artifact-management-upload.yml@goldenbricks
+      parameters:
+        artifactManagement:
+          - raw:
+              name: 'snowflake-aura-storage-integration-terraform'
+              filePath: '$(Build.ArtifactStagingDirectory)/snowflake-aura-storage-integration-terraform.zip'
+              version: '$(Build.BuildNumber)'

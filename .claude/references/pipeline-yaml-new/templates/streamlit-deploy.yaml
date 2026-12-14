@@ -1,0 +1,142 @@
+# Deploys Streamlit apps to Snowflake with the Snowflake CLI.
+#
+# Expected layout under appsRoot (already transformed for the target environment):
+#   <database>/<schema>/<stage>/<app_name>/snowflake.yml
+# The folder path decides where the app is deployed:
+#   <database> -> --database, <schema> -> --schema, <stage> -> stage: in snowflake.yml
+#
+# Authentication is the same key-pair (JWT) secure file used by schemachange-deploy.yaml.
+parameters:
+  - name: environment        # UAT | PROD
+    type: string
+  - name: appsRoot
+    type: string
+  - name: secureFileName
+    type: string
+  - name: sfAccount
+    type: string
+  - name: sfUser
+    type: string
+  - name: sfRole
+    type: string
+  - name: sfWarehouse
+    type: string
+  - name: sfPassphrase
+    type: string
+  - name: snowCliVersion
+    type: string
+    default: "3.*"
+
+steps:
+  - task: DownloadSecureFile@1
+    displayName: "Download Private Key (Streamlit)"
+    name: streamlitKey
+    inputs:
+      secureFile: ${{ parameters.secureFileName }}
+
+  - script: |
+      set -euo pipefail
+      python3 -m pip install --user --quiet "snowflake-cli==${SNOW_CLI_VERSION}" pyyaml
+    displayName: "Install Snowflake CLI"
+    env:
+      SNOW_CLI_VERSION: ${{ parameters.snowCliVersion }}
+
+  - script: |
+      set -uo pipefail
+      export PATH="$HOME/.local/bin:$PATH"
+
+      KEY_COPY="$(Agent.TempDirectory)/streamlit_key.p8"
+      cp "$STREAMLIT_KEY_FILE" "$KEY_COPY"
+      chmod 600 "$KEY_COPY"
+      trap 'rm -f "$KEY_COPY" /tmp/sl_show.txt /tmp/sl_list.txt' EXIT
+      export PRIVATE_KEY_PASSPHRASE="$SF_PASSPHRASE"
+
+      ENV_LC=$(echo "$TARGET_ENV" | tr 'A-Z' 'a-z')
+      FAILED=()
+      DEPLOYED=0
+
+      snowc() {
+        snow "$@" --temporary-connection \
+          --account "$SF_ACCOUNT" --user "$SF_USER" \
+          --authenticator SNOWFLAKE_JWT --private-key-file "$KEY_COPY" \
+          --role "$SF_ROLE" --warehouse "$SF_WAREHOUSE"
+      }
+
+      echo "=========================================="
+      echo "  Deploying Streamlit apps to $TARGET_ENV"
+      echo "  Apps root: $APPS_ROOT"
+      echo "=========================================="
+
+      mapfile -t APP_YMLS < <(find "$APPS_ROOT" -name snowflake.yml -type f | sort)
+      if [ "${#APP_YMLS[@]}" -eq 0 ]; then
+        echo "##vso[task.logissue type=error]No snowflake.yml found under $APPS_ROOT"
+        exit 1
+      fi
+
+      for yml in "${APP_YMLS[@]}"; do
+        APP_DIR=$(dirname "$yml")
+        REL="${APP_DIR#$APPS_ROOT/}"
+        APP_EXTRA=""
+        IFS=/ read -r APP_DB APP_SCHEMA APP_STAGE APP_NAME APP_EXTRA <<< "$REL"
+        echo ""
+        echo "--- $REL ---"
+
+        if [ -z "${APP_NAME:-}" ] || [ -n "$APP_EXTRA" ]; then
+          echo "##vso[task.logissue type=error]$REL is not <database>/<schema>/<stage>/<app_name>"
+          FAILED+=("$REL"); continue
+        fi
+        if ! [[ "$APP_DB" =~ ^act_${ENV_LC}_ ]]; then
+          echo "##vso[task.logissue type=error]Database folder '$APP_DB' is not an act_${ENV_LC}_* database - refusing to deploy to $TARGET_ENV"
+          FAILED+=("$REL"); continue
+        fi
+
+        MAIN_FILE=$(YML="$yml" python3 -c "import os,yaml; d=yaml.safe_load(open(os.environ['YML'])); print([v for v in d['entities'].values() if v.get('type')=='streamlit'][0]['main_file'])")
+
+        ( cd "$APP_DIR" && snowc streamlit deploy --replace --prune --database "$APP_DB" --schema "$APP_SCHEMA" ) \
+          || { echo "##vso[task.logissue type=error]Deploy failed for $REL"; FAILED+=("$REL"); continue; }
+
+        GRANTS_FILE="grants.${ENV_LC}.sql"
+        if [ -f "$APP_DIR/$GRANTS_FILE" ]; then
+          echo "  Applying $GRANTS_FILE"
+          ( cd "$APP_DIR" && snowc sql -f "$GRANTS_FILE" --database "$APP_DB" --schema "$APP_SCHEMA" ) \
+            || { echo "##vso[task.logissue type=error]$GRANTS_FILE failed for $REL"; FAILED+=("$REL"); continue; }
+        else
+          echo "##vso[task.logissue type=warning]$REL has no $GRANTS_FILE - no grants applied; only the owner role can open the app"
+        fi
+
+        echo "  Verifying app and stage contents"
+        snowc sql -q "SHOW STREAMLITS LIKE '${APP_NAME}' IN SCHEMA ${APP_DB}.${APP_SCHEMA}" > /tmp/sl_show.txt 2>&1
+        if ! grep -qi "$APP_NAME" /tmp/sl_show.txt; then
+          cat /tmp/sl_show.txt
+          echo "##vso[task.logissue type=error]Streamlit object $APP_NAME not found after deploy"
+          FAILED+=("$REL"); continue
+        fi
+        snowc sql -q "LIST @${APP_DB}.${APP_SCHEMA}.${APP_STAGE}/${APP_NAME}/" > /tmp/sl_list.txt 2>&1
+        if ! grep -q "$(basename "$MAIN_FILE")" /tmp/sl_list.txt || ! grep -q "environment.yml" /tmp/sl_list.txt; then
+          cat /tmp/sl_list.txt
+          echo "##vso[task.logissue type=error]Stage ${APP_STAGE}/${APP_NAME} is missing $MAIN_FILE or environment.yml"
+          FAILED+=("$REL"); continue
+        fi
+        echo "  [OK] $APP_DB.$APP_SCHEMA.$APP_NAME"
+        DEPLOYED=$((DEPLOYED + 1))
+      done
+
+      echo ""
+      echo "=========================================="
+      echo "  Streamlit apps deployed: $DEPLOYED / ${#APP_YMLS[@]}"
+      if [ "${#FAILED[@]}" -gt 0 ]; then
+        printf '  FAILED: %s\n' "${FAILED[@]}"
+        echo "##vso[task.logissue type=error]Streamlit deploy failed for: ${FAILED[*]}"
+        exit 1
+      fi
+      echo "=========================================="
+    displayName: "Deploy Streamlit apps to ${{ parameters.environment }}"
+    env:
+      TARGET_ENV: ${{ parameters.environment }}
+      APPS_ROOT: ${{ parameters.appsRoot }}
+      SF_ACCOUNT: ${{ parameters.sfAccount }}
+      SF_USER: ${{ parameters.sfUser }}
+      SF_ROLE: ${{ parameters.sfRole }}
+      SF_WAREHOUSE: ${{ parameters.sfWarehouse }}
+      SF_PASSPHRASE: ${{ parameters.sfPassphrase }}
+      STREAMLIT_KEY_FILE: $(streamlitKey.secureFilePath)

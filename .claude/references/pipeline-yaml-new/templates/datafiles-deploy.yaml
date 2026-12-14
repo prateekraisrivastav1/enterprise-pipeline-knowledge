@@ -1,0 +1,323 @@
+# =============================================================================
+# Template: Data Files Deployment via PS Remoting
+# =============================================================================
+# Copies data files (bin/, parm/, script/) to a Windows server via WinRM,
+# preserving folder structure.
+#
+# Usage:
+#   - template: templates/datafiles-deploy.yaml
+#     parameters:
+#       environment: "UAT"
+#       artifactName: "uat-deploy-$(jiraNumber)"
+#       dataSubPath: "data"
+#       machineName: "$(machinename)"
+#       username: "$(username)"
+#       password: "$(password)"
+#       targetSharePath: "ACTUARIAL_STAGING\\Data"
+#       deployLabel: "$(jiraNumber)"       # displayed in summary
+# =============================================================================
+
+parameters:
+  - name: environment
+    type: string
+  - name: artifactName
+    type: string
+  - name: dataSubPath
+    type: string
+    default: "data"
+  - name: machineName
+    type: string
+  - name: username
+    type: string
+  - name: password
+    type: string
+  - name: targetSharePath
+    type: string
+    default: 'ACTUARIAL_STAGING\Data'
+  - name: deployLabel
+    type: string
+    default: ""
+
+steps:
+  - powershell: |
+      $paths = @(
+          "$(Pipeline.Workspace)\${{ parameters.environment }}-deploy",
+          "$(Build.ArtifactStagingDirectory)\data-deploy"
+      )
+      foreach ($p in $paths) {
+          if (Test-Path $p) {
+              Remove-Item -Path $p -Recurse -Force
+              Write-Host "  [CLEAN] Removed: $p" -ForegroundColor DarkGray
+          }
+      }
+      Write-Host "  [OK] Workspace cleaned for fresh download" -ForegroundColor Green
+    displayName: "Clean Previous Artifacts"
+
+  - task: DownloadPipelineArtifact@2
+    displayName: "Download ${{ parameters.environment }} Package"
+    inputs:
+      artifactName: "${{ parameters.artifactName }}"
+      targetPath: '$(Pipeline.Workspace)\${{ parameters.environment }}-deploy'
+
+  # Stage data files preserving folder structure (bin/, parm/, script/)
+  - powershell: |
+      $artifactDataDir = "$(Pipeline.Workspace)\${{ parameters.environment }}-deploy\${{ parameters.dataSubPath }}"
+      $stageRoot = "$(Build.ArtifactStagingDirectory)\data-deploy"
+
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Preparing Data Files for ${{ parameters.environment }} Deployment" -ForegroundColor Cyan
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Artifact dir: $artifactDataDir" -ForegroundColor DarkGray
+      Write-Host "  Target:       \\${{ parameters.machineName }}\${{ parameters.targetSharePath }}" -ForegroundColor DarkGray
+      Write-Host ""
+
+      if (-not (Test-Path $artifactDataDir)) {
+          Write-Host "  [WARN] Data directory not found: $artifactDataDir" -ForegroundColor Yellow
+          Write-Output "##vso[task.setvariable variable=hasDataFiles]false"
+          exit 0
+      }
+
+      # Handle nested data/data/ structure from zip extraction
+      $dataRoot = $artifactDataDir
+      $nestedData = Join-Path $artifactDataDir "data"
+      if (Test-Path $nestedData) {
+          $nestedChildren = Get-ChildItem -Path $nestedData -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+          if ($nestedChildren -contains "bin" -or $nestedChildren -contains "parm" -or $nestedChildren -contains "script") {
+              Write-Host "  [INFO] Detected nested data/data/ structure, using inner folder" -ForegroundColor DarkGray
+              $dataRoot = $nestedData
+          }
+      }
+
+      Write-Host "  Resolved dataRoot: $dataRoot" -ForegroundColor DarkGray
+      Write-Host ""
+
+      # Find ALL files in data subfolders (bin, parm, script)
+      $allFiles = @(Get-ChildItem -Path $dataRoot -Recurse -File)
+
+      Write-Host "  Files found by folder:" -ForegroundColor Yellow
+      $folders = $allFiles | ForEach-Object {
+          $rel = $_.FullName.Substring($dataRoot.Length).TrimStart('\')
+          ($rel -split '\\')[0]
+      } | Sort-Object -Unique
+      foreach ($folder in $folders) {
+          $count = @($allFiles | Where-Object {
+              $_.FullName.Substring($dataRoot.Length).TrimStart('\').StartsWith("$folder\")
+          }).Count
+          Write-Host "    $folder/: $count file(s)" -ForegroundColor Yellow
+      }
+      Write-Host ""
+
+      if ($allFiles.Count -eq 0) {
+          Write-Host "  [SKIP] No data files to deploy" -ForegroundColor Yellow
+          Write-Output "##vso[task.setvariable variable=hasDataFiles]false"
+          exit 0
+      }
+
+      # Stage files preserving folder structure (bin/, parm/, script/)
+      New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
+
+      foreach ($file in $allFiles) {
+          $relativePath = $file.FullName.Substring($dataRoot.Length).TrimStart('\')
+          $destPath = Join-Path $stageRoot $relativePath
+          $destDir = Split-Path $destPath -Parent
+
+          if (-not (Test-Path $destDir)) {
+              New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+          }
+
+          Copy-Item -Path $file.FullName -Destination $destPath -Force
+          Write-Host "  [STAGED] $relativePath" -ForegroundColor DarkGray
+      }
+      Write-Host ""
+      Write-Host "  Total staged: $($allFiles.Count) file(s)" -ForegroundColor Green
+      Write-Output "##vso[task.setvariable variable=hasDataFiles]true"
+      Write-Output "##vso[task.setvariable variable=dataFileCount]$($allFiles.Count)"
+    displayName: "Stage Data Files (bin, parm, script)"
+
+  # Copy data files to remote server via PowerShell Remoting (WinRM)
+  - powershell: |
+      $ErrorActionPreference = 'Stop'
+      $server      = "${{ parameters.machineName }}"
+      $targetShare = "${{ parameters.targetSharePath }}"
+      $stageRoot   = "$(Build.ArtifactStagingDirectory)\data-deploy"
+
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Copying Data Files via PS Remoting (${{ parameters.environment }})" -ForegroundColor Cyan
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Server:    $server" -ForegroundColor Yellow
+      Write-Host "  Target:    $targetShare" -ForegroundColor Yellow
+      Write-Host "  Source:    $stageRoot" -ForegroundColor DarkGray
+      Write-Host ""
+
+      # Build credential from pipeline variables
+      $secPass = ConvertTo-SecureString "${{ parameters.password }}" -AsPlainText -Force
+      $cred    = New-Object System.Management.Automation.PSCredential("${{ parameters.username }}", $secPass)
+
+      # Configure TrustedHosts so WinRM doesn't require Kerberos SPN resolution
+      Write-Host "  [INFO] Setting TrustedHosts for $server..." -ForegroundColor DarkGray
+      Set-Item WSMan:\localhost\Client\TrustedHosts -Value "$server,$server.nt.lab.com" -Force
+
+      # Resolve the server name - use FQDN for DNS resolution
+      $resolvedServer = $server
+      try {
+          $dns = [System.Net.Dns]::GetHostEntry($server)
+          $resolvedServer = $dns.HostName
+          Write-Host "  [INFO] Resolved: $server -> $resolvedServer" -ForegroundColor DarkGray
+      } catch {
+          $fqdn = "$server.nt.lab.com"
+          Write-Host "  [INFO] Short name unresolvable, trying FQDN: $fqdn" -ForegroundColor DarkGray
+          try {
+              $dns = [System.Net.Dns]::GetHostEntry($fqdn)
+              $resolvedServer = $fqdn
+              Write-Host "  [INFO] Resolved via FQDN: $fqdn" -ForegroundColor Green
+              Set-Item WSMan:\localhost\Client\TrustedHosts -Value "$server,$fqdn" -Force
+          } catch {
+              Write-Host "  [WARN] DNS resolution failed for both $server and $fqdn" -ForegroundColor Yellow
+              Write-Host "  [WARN] Attempting direct connection to $fqdn anyway..." -ForegroundColor Yellow
+              $resolvedServer = $fqdn
+              Set-Item WSMan:\localhost\Client\TrustedHosts -Value "$server,$fqdn" -Force
+          }
+      }
+
+      # Establish PS session via explicit WinRM HTTP URI (port 5985)
+      Write-Host "  [INFO] Opening PS session to $resolvedServer (HTTP/Negotiate)..." -ForegroundColor DarkGray
+      $sessionOpts = New-PSSessionOption -OperationTimeout 120000 -OpenTimeout 60000
+      $connUri = "http://${resolvedServer}:5985/wsman"
+      $session = New-PSSession -ConnectionUri $connUri -Credential $cred -Authentication Negotiate -SessionOption $sessionOpts
+      Write-Host "  [OK] Session established" -ForegroundColor Green
+
+      try {
+          # Resolve the UNC share path to a local path on the remote server
+          $localDest = Invoke-Command -Session $session -ScriptBlock {
+              param($sharePath)
+              $parts = $sharePath -split '\\', 2
+              $shareName = $parts[0]
+              $subFolder = if ($parts.Length -gt 1) { $parts[1] } else { '' }
+
+              $localRoot = $null
+              try {
+                  $shareInfo = net share $shareName 2>&1
+                  $pathLine = $shareInfo | Where-Object { $_ -match '^\s*Path\s+' }
+                  if ($pathLine) {
+                      $localRoot = ($pathLine -replace '^\s*Path\s+', '').Trim()
+                  }
+              } catch { }
+
+              if ($localRoot -and (Test-Path $localRoot)) {
+                  Write-Host "    [net share] '$shareName' -> $localRoot" -ForegroundColor DarkGray
+                  $candidate = if ($subFolder) { Join-Path $localRoot $subFolder } else { $localRoot }
+              } else {
+                  Write-Host "    [WARN] net share failed for '$shareName', scanning drives..." -ForegroundColor Yellow
+                  $candidate = $null
+                  $drives = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null } | Sort-Object Name
+                  foreach ($drv in $drives) {
+                      $test = Join-Path $drv.Root $sharePath
+                      if (Test-Path $test) {
+                          $candidate = $test
+                          Write-Host "    [FOUND] $test" -ForegroundColor Green
+                          break
+                      }
+                  }
+                  if (-not $candidate) {
+                      $candidate = Join-Path $drives[0].Root $sharePath
+                      Write-Host "    [CREATE] Will use: $candidate" -ForegroundColor Yellow
+                      New-Item -ItemType Directory -Path $candidate -Force | Out-Null
+                  }
+              }
+              return $candidate
+          } -ArgumentList $targetShare
+
+          Write-Host "  [INFO] Remote local path: $localDest" -ForegroundColor DarkGray
+          Write-Host ""
+
+          # Copy each subfolder that has files
+          $folders = @('bin', 'parm', 'script')
+          $totalCopied = 0
+
+          foreach ($folder in $folders) {
+              $localFolder = Join-Path $stageRoot $folder
+              if (-not (Test-Path $localFolder)) {
+                  Write-Host "  [SKIP] $folder/ - not present" -ForegroundColor DarkGray
+                  continue
+              }
+              $files = @(Get-ChildItem -Path $localFolder -Recurse -File)
+              if ($files.Count -eq 0) {
+                  Write-Host "  [SKIP] $folder/ - empty" -ForegroundColor DarkGray
+                  continue
+              }
+
+              Write-Host "  [COPY] $folder/ ($($files.Count) file(s))" -ForegroundColor Green
+
+              $remoteFolderDest = "$localDest\$folder"
+              $subDirs = @(Get-ChildItem -Path $localFolder -Recurse -Directory)
+              $dirsToCreate = @($remoteFolderDest) + ($subDirs | ForEach-Object {
+                  "$remoteFolderDest\$($_.FullName.Substring($localFolder.Length).TrimStart('\'))"
+              })
+
+              Invoke-Command -Session $session -ScriptBlock {
+                  param($dirs)
+                  foreach ($d in $dirs) {
+                      if (-not (Test-Path $d)) {
+                          New-Item -ItemType Directory -Path $d -Force | Out-Null
+                      }
+                  }
+              } -ArgumentList (,$dirsToCreate)
+
+              # Copy files preserving relative structure
+              foreach ($file in $files) {
+                  $relativePath = $file.FullName.Substring($localFolder.Length).TrimStart('\')
+                  $remoteFilePath = "$remoteFolderDest\$relativePath"
+                  Copy-Item -Path $file.FullName -Destination $remoteFilePath -ToSession $session -Force
+                  Write-Host "         $relativePath" -ForegroundColor DarkGray
+                  $totalCopied++
+              }
+
+              # Update timestamps only on files we just copied
+              $copiedPaths = $files | ForEach-Object {
+                  "$remoteFolderDest\$($_.FullName.Substring($localFolder.Length).TrimStart('\'))"
+              }
+              Invoke-Command -Session $session -ScriptBlock {
+                  param($filePaths)
+                  $now = Get-Date
+                  foreach ($fp in $filePaths) {
+                      try {
+                          if (Test-Path $fp) { (Get-Item $fp).LastWriteTime = $now }
+                      } catch {
+                          # Non-fatal: file may be locked or read-only
+                      }
+                  }
+              } -ArgumentList (,$copiedPaths)
+          }
+
+          Write-Host ""
+          Write-Host "  Total files copied: $totalCopied" -ForegroundColor Green
+          if ($totalCopied -eq 0) {
+              Write-Host "  [WARN] No files were copied!" -ForegroundColor Yellow
+          }
+      }
+      finally {
+          if ($session) {
+              Remove-PSSession -Session $session
+              Write-Host "  [INFO] PS session closed." -ForegroundColor DarkGray
+          }
+      }
+    displayName: 'Copy Data Files to Server (PS Remoting)'
+    condition: and(succeeded(), eq(variables['hasDataFiles'], 'true'))
+
+  # Deployment summary
+  - powershell: |
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Data File Deployment Summary (${{ parameters.environment }})" -ForegroundColor Cyan
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  Label:       ${{ parameters.deployLabel }}" -ForegroundColor Yellow
+      Write-Host "  Server:      ${{ parameters.machineName }}" -ForegroundColor Yellow
+      Write-Host "  Dest Path:   \\${{ parameters.machineName }}\${{ parameters.targetSharePath }}" -ForegroundColor Yellow
+      Write-Host "  Files:       $(dataFileCount)" -ForegroundColor Green
+      Write-Host ""
+      Write-Host "  Mapping:" -ForegroundColor Cyan
+      Write-Host "    data/bin/*    -> \\${{ parameters.machineName }}\${{ parameters.targetSharePath }}\bin\" -ForegroundColor DarkGray
+      Write-Host "    data/parm/*   -> \\${{ parameters.machineName }}\${{ parameters.targetSharePath }}\parm\" -ForegroundColor DarkGray
+      Write-Host "    data/script/* -> \\${{ parameters.machineName }}\${{ parameters.targetSharePath }}\script\" -ForegroundColor DarkGray
+      Write-Host "==========================================" -ForegroundColor Cyan
+    displayName: "Data File Deployment Summary"
+    condition: succeededOrFailed()

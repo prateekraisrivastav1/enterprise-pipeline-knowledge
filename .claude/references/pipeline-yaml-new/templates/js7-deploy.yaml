@@ -1,0 +1,743 @@
+# =============================================================================
+# Template: JS7 Deployment via PS Remoting
+# =============================================================================
+# Deploys JS7 workflow/lock/jobresource/noticeboard/fileordersource JSON files
+# (deployed to the controller) plus schedule/calendar/jobtemplate JSON files
+# (released to the JOC inventory) via PS Remoting (loopback to bypass firewall
+# on port 4449).
+#
+# Object handling:
+#   DEPLOY  (to controller): WORKFLOW, LOCK, JOBRESOURCE, NOTICEBOARD, FILEORDERSOURCE
+#   RELEASE (inventory only): SCHEDULE, WORKINGDAYSCALENDAR, NONWORKINGDAYSCALENDAR, JOBTEMPLATE
+#
+# Note: JOBTEMPLATE (*.jobtemplate.json) is always packaged/released (workflows
+# reference it and JOC raises DBMissingDataException when it is absent), whereas
+# schedules/calendars are only included when deployCalendarsAndSchedules=true.
+#
+# Usage:
+#   - template: templates/js7-deploy.yaml
+#     parameters:
+#       environment: "UAT"
+#       artifactName: "uat-deploy-$(jiraNumber)"
+#       js7SubPath: "js7"
+#       machineName: "$(machinename)"
+#       username: "$(username)"
+#       password: "$(password)"
+#       jocUrl: "$(js7_url)"
+#       jocUser: "$(js7_username)"
+#       jocPassword: "$(js7_password)"
+#       controllerId: "controller"
+#       destFolder: "/ACTUARIAL-IT"
+#       deployCalendarsAndSchedules: true    # optional, default: false
+# =============================================================================
+
+parameters:
+  - name: environment
+    type: string
+  - name: artifactName
+    type: string
+  - name: js7SubPath
+    type: string
+    default: "js7"
+  - name: machineName
+    type: string
+  - name: username
+    type: string
+  - name: password
+    type: string
+  - name: jocUrl
+    type: string
+  - name: jocUser
+    type: string
+  - name: jocPassword
+    type: string
+  - name: controllerId
+    type: string
+    default: "controller"
+  - name: destFolder
+    type: string
+    default: "/ACTUARIAL-IT"
+  - name: deployCalendarsAndSchedules
+    type: boolean
+    default: false
+
+steps:
+  - powershell: |
+      $paths = @(
+          "$(Pipeline.Workspace)\${{ parameters.environment }}-deploy",
+          "$(Build.ArtifactStagingDirectory)\js7-stage"
+      )
+      foreach ($p in $paths) {
+          if (Test-Path $p) {
+              Remove-Item -Path $p -Recurse -Force
+              Write-Host "  [CLEAN] Removed: $p" -ForegroundColor DarkGray
+          }
+      }
+      Write-Host "  [OK] Workspace cleaned" -ForegroundColor Green
+    displayName: "Clean Previous Artifacts"
+
+  - task: DownloadPipelineArtifact@2
+    displayName: "Download ${{ parameters.environment }} Package"
+    inputs:
+      artifactName: "${{ parameters.artifactName }}"
+      targetPath: '$(Pipeline.Workspace)\${{ parameters.environment }}-deploy'
+
+  # Step 1: Detect JS7 files, classify, and create ZIP
+  - powershell: |
+      $ErrorActionPreference = 'Stop'
+
+      $js7Root    = "$(Pipeline.Workspace)\${{ parameters.environment }}-deploy\${{ parameters.js7SubPath }}"
+      $destFolder = "${{ parameters.destFolder }}"
+
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  JS7 Deployment - Step 1: Detect & Package (${{ parameters.environment }})" -ForegroundColor Cyan
+      Write-Host "==========================================" -ForegroundColor Cyan
+      Write-Host "  JS7 Source: $js7Root"
+
+      if (-not (Test-Path $js7Root)) {
+          Write-Host "  [SKIP] JS7 directory not found: $js7Root" -ForegroundColor Yellow
+          Write-Host "##vso[task.setvariable variable=js7HasFiles]false"
+          exit 0
+      }
+
+      # Diagnose folder structure
+      $allDirs = @(Get-ChildItem -Path $js7Root -Directory -ErrorAction SilentlyContinue)
+      Write-Host "  Top-level dirs: $($allDirs.Name -join ', ')" -ForegroundColor DarkGray
+      $topJsonCount = @(Get-ChildItem -Path $js7Root -Filter "*.json" -File -ErrorAction SilentlyContinue).Count
+      Write-Host "  Top-level JSON files: $topJsonCount" -ForegroundColor DarkGray
+
+      # Handle nested js7/js7/ structure from zip extraction
+      $nestedJs7 = Join-Path $js7Root "js7"
+      if (Test-Path $nestedJs7) {
+          $nestedHasJson = @(Get-ChildItem -Path $nestedJs7 -Recurse -Filter "*.json" -File).Count
+          if ($nestedHasJson -gt 0 -and $topJsonCount -eq 0) {
+              Write-Host "  [INFO] Detected nested js7/js7/ structure, using inner folder" -ForegroundColor DarkGray
+              $js7Root = $nestedJs7
+          }
+      }
+
+      function Get-JS7ObjectType($filename) {
+          $lower = $filename.ToLower()
+          if ($lower.EndsWith('.schedule.json'))              { return 'SCHEDULE' }
+          if ($lower.EndsWith('.workingdayscalendar.json'))   { return 'WORKINGDAYSCALENDAR' }
+          if ($lower.EndsWith('.nonworkingdayscalendar.json')){ return 'NONWORKINGDAYSCALENDAR' }
+          if ($lower.EndsWith('.calendar.json'))              { return 'WORKINGDAYSCALENDAR' }
+          if ($lower.EndsWith('.lock.json'))                  { return 'LOCK' }
+          if ($lower.EndsWith('.jobresource.json'))           { return 'JOBRESOURCE' }
+          if ($lower.EndsWith('.noticeboard.json'))           { return 'NOTICEBOARD' }
+          if ($lower.EndsWith('.fileordersource.json'))       { return 'FILEORDERSOURCE' }
+            if ($lower.EndsWith('.jobtemplate.json'))           { return 'JOBTEMPLATE' }
+            return 'WORKFLOW'
+        }
+
+        function Get-JS7ItemName($filename) {
+          $name = $filename -replace '\.(workflow|schedule|workingdayscalendar|nonworkingdayscalendar|calendar|lock|jobresource|noticeboard|fileordersource|jobtemplate)\.json$', ''
+          return ($name -replace '\.json$', '')
+        }
+
+        # Whether to include calendars/schedules (releasable objects)
+      $includeReleasable = '${{ parameters.deployCalendarsAndSchedules }}' -eq 'true'
+      # Only calendars/schedules are gated behind the toggle. Job templates are
+      # ALWAYS included: workflows reference them and JOC raises
+      # DBMissingDataException when the template is absent, so they must ship
+      # regardless of the calendars/schedules toggle.
+      $toggleGatedTypes = @('SCHEDULE', 'WORKINGDAYSCALENDAR', 'NONWORKINGDAYSCALENDAR')
+
+      function Should-Skip($filename) {
+          if ($includeReleasable) { return $false }
+          $objType = Get-JS7ObjectType $filename
+          return ($objType -in $toggleGatedTypes)
+      }
+
+      $jsonFiles = @(Get-ChildItem -Path $js7Root -Recurse -Filter "*.json" -File)
+      if ($jsonFiles.Count -eq 0) {
+          Write-Host "  [SKIP] No JSON files found" -ForegroundColor Yellow
+          Write-Host "##vso[task.setvariable variable=js7HasFiles]false"
+          exit 0
+      }
+
+      # Determine source root (handle ACTUARIAL-IT subfolder)
+      $sourceRoot = $js7Root
+      $actItDir = Join-Path $js7Root "ACTUARIAL-IT"
+      if (Test-Path $actItDir) { $sourceRoot = $actItDir }
+
+      $sourceFiles = @(Get-ChildItem -Path $sourceRoot -Recurse -Filter "*.json" -File | Where-Object { -not (Should-Skip $_.Name) })
+      $skippedCount = $jsonFiles.Count - $sourceFiles.Count
+
+      if ($sourceFiles.Count -eq 0) {
+          Write-Host "  [SKIP] No JS7 objects to process" -ForegroundColor Yellow
+          Write-Host "##vso[task.setvariable variable=js7HasFiles]false"
+          exit 0
+      }
+
+      Write-Host "  Found: $($sourceFiles.Count) JS7 file(s) | Skipped: $skippedCount" -ForegroundColor Green
+
+      # Classify: deployable (to controller) vs releasable (calendars/schedules)
+      $deployableTypes = @('WORKFLOW', 'LOCK', 'JOBRESOURCE', 'NOTICEBOARD', 'FILEORDERSOURCE')
+      # JOBTEMPLATE is releasable (inventory-only), like calendars/schedules -
+      # it is never deployed to a controller.
+      $releasableTypes = @('SCHEDULE', 'WORKINGDAYSCALENDAR', 'NONWORKINGDAYSCALENDAR', 'JOBTEMPLATE')
+
+      $itemsList = @()
+      $dCount = 0; $rCount = 0
+      foreach ($file in $sourceFiles) {
+          $relPath = $file.FullName.Substring($sourceRoot.Length).TrimStart('\')
+          $relDir = ([System.IO.Path]::GetDirectoryName($relPath) -replace '\\', '/')
+          $itemName = Get-JS7ItemName $file.Name
+          $objectType = Get-JS7ObjectType $file.Name
+          $itemPath = if ($relDir) { "$destFolder/$relDir/$itemName" } else { "$destFolder/$itemName" }
+          $itemPath = $itemPath -replace '/+', '/'
+          $action = if ($objectType -in $releasableTypes) { 'RELEASE' } else { 'DEPLOY' }
+          $itemsList += @{ ObjectType = $objectType; InventoryPath = $itemPath; Action = $action }
+          if ($action -eq 'RELEASE') { $rCount++ } else { $dCount++ }
+          Write-Host "  [QUEUE] [$action] [$objectType] $itemPath" -ForegroundColor DarkGray
+      }
+
+      Write-Host "  Deploy: $dCount | Release: $rCount" -ForegroundColor Green
+
+      $itemsJson = $itemsList | ConvertTo-Json -Depth 5 -Compress
+      if ($itemsList.Count -eq 1) { $itemsJson = "[$itemsJson]" }
+
+      # Create ZIP
+      $tempZipDir = Join-Path $env:TEMP "js7_staging_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+      $tempZipPath = Join-Path $env:TEMP "js7_deploy_$(Get-Date -Format 'yyyyMMdd_HHmmss').zip"
+
+      foreach ($file in $sourceFiles) {
+          $relativePath = $file.FullName.Substring($sourceRoot.Length).TrimStart('\')
+          $stagingFile = Join-Path $tempZipDir $relativePath
+          $stagingDir = Split-Path $stagingFile -Parent
+          if (-not (Test-Path $stagingDir)) { New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null }
+          Copy-Item -Path $file.FullName -Destination $stagingFile -Force
+      }
+
+      if (Test-Path $tempZipPath) { Remove-Item $tempZipPath -Force }
+      Compress-Archive -Path "$tempZipDir\*" -DestinationPath $tempZipPath -Force
+      $zipSize = (Get-Item $tempZipPath).Length
+      Write-Host "  [OK] ZIP created: $([math]::Round($zipSize / 1KB, 1)) KB ($($sourceFiles.Count) files)" -ForegroundColor Green
+
+      Remove-Item -Path $tempZipDir -Recurse -Force -ErrorAction SilentlyContinue
+
+      # Set variables for next steps
+      Write-Host "##vso[task.setvariable variable=js7HasFiles]true"
+      Write-Host "##vso[task.setvariable variable=js7ZipPath]$tempZipPath"
+      Write-Host "##vso[task.setvariable variable=js7SourceRoot]$sourceRoot"
+      # Base64-encode the JSON to prevent pipeline variable expansion from corrupting it
+      $itemsJsonB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($itemsJson))
+      Write-Host "##vso[task.setvariable variable=js7ItemsJsonB64]$itemsJsonB64"
+    displayName: "Detect & Package JS7 Objects"
+
+  # Step 2: Copy ZIP to remote server via PS Remoting
+  - powershell: |
+      $ErrorActionPreference = 'Stop'
+
+      $server = "${{ parameters.machineName }}"
+
+      Write-Host "--- Copying ZIP to $server via PS Remoting ---" -ForegroundColor Cyan
+
+      $secPass = ConvertTo-SecureString "${{ parameters.password }}" -AsPlainText -Force
+      $cred = New-Object System.Management.Automation.PSCredential("${{ parameters.username }}", $secPass)
+
+      # DNS resolution
+      $resolvedServer = $server
+      try {
+          $dns = [System.Net.Dns]::GetHostEntry($server)
+          $resolvedServer = $dns.HostName
+      } catch {
+          $resolvedServer = "$server.nt.lab.com"
+      }
+      Set-Item WSMan:\localhost\Client\TrustedHosts -Value "$server,$resolvedServer" -Force
+
+      $sessionOpts = New-PSSessionOption -OperationTimeout 180000 -OpenTimeout 60000
+      $connUri = "http://${resolvedServer}:5985/wsman"
+      $session = New-PSSession -ConnectionUri $connUri -Credential $cred -Authentication Negotiate -SessionOption $sessionOpts
+      Write-Host "  [OK] PS session established to $resolvedServer" -ForegroundColor Green
+
+      $remoteZipPath = "C:\Windows\Temp\js7_deploy_pipeline.zip"
+      Copy-Item -Path "$(js7ZipPath)" -Destination $remoteZipPath -ToSession $session -Force
+      Write-Host "  [OK] ZIP copied to ${resolvedServer}:$remoteZipPath" -ForegroundColor Green
+
+      Remove-PSSession -Session $session
+      Remove-Item -Path "$(js7ZipPath)" -Force -ErrorAction SilentlyContinue
+
+      Write-Host "##vso[task.setvariable variable=js7RemoteZipPath]$remoteZipPath"
+      Write-Host "##vso[task.setvariable variable=js7ResolvedServer]$resolvedServer"
+    condition: eq(variables['js7HasFiles'], 'true')
+    displayName: "Copy ZIP to Remote Server"
+
+  # Step 3: Import ZIP via JOC API (remote)
+  - powershell: |
+      $ErrorActionPreference = 'Stop'
+      $resolvedServer = "$(js7ResolvedServer)"
+      $jocUrl         = "$env:JS7_JOC_URL".TrimEnd('/')
+      $jocUser        = "$env:JS7_JOC_USER"
+      $jocPass        = "$env:JS7_JOC_PASSWORD"
+      $controllerId   = "$env:JS7_CONTROLLER_ID"
+      $destFolder     = "$env:JS7_DEST_FOLDER"
+      $environmentName = "$env:JS7_ENVIRONMENT"
+      $remoteZipPath  = "$(js7RemoteZipPath)"
+
+      Write-Host "--- Importing & Deploying via JOC API (remote) ---" -ForegroundColor Cyan
+
+      $secPass = ConvertTo-SecureString "$env:JS7_REMOTE_PASSWORD" -AsPlainText -Force
+      $cred = New-Object System.Management.Automation.PSCredential("$env:JS7_REMOTE_USERNAME", $secPass)
+      Set-Item WSMan:\localhost\Client\TrustedHosts -Value "$resolvedServer" -Force
+
+      $sessionOpts = New-PSSessionOption -OperationTimeout 180000 -OpenTimeout 60000
+      $connUri = "http://${resolvedServer}:5985/wsman"
+      $session = New-PSSession -ConnectionUri $connUri -Credential $cred -Authentication Negotiate -SessionOption $sessionOpts
+      $jocLocalUrl = $jocUrl -replace '://[^:/]+', '://localhost'
+      try {
+          $result = Invoke-Command -Session $session -ScriptBlock {
+              param($jocUrl, $jocUser, $jocPass, $controllerId, $zipPath, $destFolder, $environmentName)
+
+              try {
+                  $code = 'using System.Net;using System.Security.Cryptography.X509Certificates;public class TrustAll:ICertificatePolicy{public bool CheckValidationResult(ServicePoint s,X509Certificate c,WebRequest r,int p){return true;}}'
+                  Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
+                  [System.Net.ServicePointManager]::CertificatePolicy = New-Object TrustAll
+              } catch {}
+              [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+              # Reconstruct items list from ZIP entries (avoids all serialization issues)
+              $deployableTypes = @('WORKFLOW','LOCK','JOBRESOURCE','NOTICEBOARD','FILEORDERSOURCE')
+              $releasableTypes = @('SCHEDULE','WORKINGDAYSCALENDAR','NONWORKINGDAYSCALENDAR','JOBTEMPLATE')
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+              $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+              $items = @()
+              foreach ($entry in $zip.Entries) {
+                  if (-not $entry.Name.EndsWith('.json')) { continue }
+                  $fn = $entry.Name.ToLower()
+                  $ot = 'WORKFLOW'
+                  if ($fn.EndsWith('.schedule.json')) { $ot = 'SCHEDULE' }
+                  elseif ($fn.EndsWith('.workingdayscalendar.json') -or $fn.EndsWith('.calendar.json')) { $ot = 'WORKINGDAYSCALENDAR' }
+                  elseif ($fn.EndsWith('.nonworkingdayscalendar.json')) { $ot = 'NONWORKINGDAYSCALENDAR' }
+                  elseif ($fn.EndsWith('.lock.json')) { $ot = 'LOCK' }
+                  elseif ($fn.EndsWith('.jobresource.json')) { $ot = 'JOBRESOURCE' }
+                  elseif ($fn.EndsWith('.noticeboard.json')) { $ot = 'NOTICEBOARD' }
+                  elseif ($fn.EndsWith('.fileordersource.json')) { $ot = 'FILEORDERSOURCE' }
+                  elseif ($fn.EndsWith('.jobtemplate.json')) { $ot = 'JOBTEMPLATE' }
+                  $in = $entry.Name -replace '\.(workflow|schedule|workingdayscalendar|nonworkingdayscalendar|calendar|lock|jobresource|noticeboard|fileordersource|jobtemplate)\.json$', '' -replace '\.json$', ''
+                  $rd = ($entry.FullName -replace '\\','/' -replace '/[^/]+$','')
+                  $ip = if ($rd) { "$destFolder/$rd/$in" } else { "$destFolder/$in" }
+                  $ip = $ip -replace '/+', '/'
+                  $action = if ($ot -in $releasableTypes) { 'RELEASE' } else { 'DEPLOY' }
+                  $items += [PSCustomObject]@{ ObjectType = $ot; InventoryPath = $ip; Action = $action }
+              }
+              $zip.Dispose()
+
+              # Test connectivity
+              $urlsToTry = @($jocUrl)
+              if ($jocUrl.StartsWith('https://')) { $urlsToTry += $jocUrl.Replace('https://', 'http://') }
+              else { $urlsToTry += $jocUrl.Replace('http://', 'https://') }
+
+              $workingUrl = $null
+              foreach ($tryUrl in $urlsToTry) {
+                  try {
+                      $null = Invoke-WebRequest -Uri $tryUrl -TimeoutSec 10 -UseBasicParsing -ErrorAction Stop
+                      $workingUrl = $tryUrl; break
+                  } catch [System.Net.WebException] {
+                      if ($_.Exception.Response) { $workingUrl = $tryUrl; break }
+                  } catch {}
+              }
+              if (-not $workingUrl) { return @{ Success = $false; Error = "JOC not reachable" } }
+              $jocUrl = $workingUrl
+              Write-Host "  [OK] Connected: $jocUrl"
+
+              # Authenticate
+              $loginBody = @{ account = $jocUser; password = $jocPass } | ConvertTo-Json
+              $hdrs = @{ "Content-Type" = "application/json"; "Accept" = "application/json" }
+              $token = $null
+              try {
+                  $resp = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/login" -Method Post -Body $loginBody -Headers $hdrs -TimeoutSec 15
+                  $token = $resp.accessToken
+              } catch {
+                  $c64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${jocUser}:${jocPass}"))
+                  $hdrs["Authorization"] = "Basic $c64"
+                  try {
+                      $resp = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/login" -Method Post -Body "{}" -Headers $hdrs -TimeoutSec 15
+                      $token = $resp.accessToken
+                  } catch { return @{ Success = $false; Error = "Auth failed: $($_.Exception.Message)" } }
+              }
+              if (-not $token) { return @{ Success = $false; Error = "No token received" } }
+              Write-Host "  [OK] Authenticated"
+
+              # Import ZIP via multipart upload
+              $zipBytes = [System.IO.File]::ReadAllBytes($zipPath)
+              $boundary = [System.Guid]::NewGuid().ToString()
+              $LF = "`r`n"
+              $hdr = "--$boundary${LF}Content-Disposition: form-data; name=`"file`"; filename=`"deploy.zip`"${LF}Content-Type: application/zip${LF}${LF}"
+              $ftr = "${LF}--$boundary--${LF}"
+              $hdrB = [System.Text.Encoding]::UTF8.GetBytes($hdr)
+              $ftrB = [System.Text.Encoding]::UTF8.GetBytes($ftr)
+              $bodyArray = New-Object byte[] ($hdrB.Length + $zipBytes.Length + $ftrB.Length)
+              [System.Buffer]::BlockCopy($hdrB, 0, $bodyArray, 0, $hdrB.Length)
+              [System.Buffer]::BlockCopy($zipBytes, 0, $bodyArray, $hdrB.Length, $zipBytes.Length)
+              [System.Buffer]::BlockCopy($ftrB, 0, $bodyArray, $hdrB.Length + $zipBytes.Length, $ftrB.Length)
+
+              $impH = @{ "X-Access-Token" = $token; "Content-Type" = "multipart/form-data; boundary=$boundary"; "Accept" = "application/json" }
+              $ef = [System.Uri]::EscapeDataString($destFolder)
+              $importEPs = @(
+                  "/joc/api/inventory/import?folder=$ef&overwrite=true&format=ZIP",
+                  "/joc/api/inventory/import?folder=$ef&overwrite=true",
+                  "/joc/api/inventory/import/folder?folder=$ef&overwrite=true"
+              )
+
+              $importOK = $false
+              foreach ($ep in $importEPs) {
+                  try {
+                      $null = Invoke-WebRequest -Uri "$jocUrl$ep" -Method POST -Headers $impH -Body $bodyArray -TimeoutSec 60 -ErrorAction Stop
+                      Write-Host "  [OK] Import successful via $ep"; $importOK = $true; break
+                  } catch {
+                      $sc = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { "N/A" }
+                      Write-Host "    Import failed ($sc) via $ep"
+                  }
+              }
+
+              $storedCount = if ($importOK) { $items.Count } else { 0 }
+
+              # Fallback: individual store if ZIP import fails
+              if (-not $importOK) {
+                  Write-Host "  [WARN] ZIP import failed. Falling back to individual store..."
+                  $aH = @{ "X-Access-Token" = $token; "Content-Type" = "application/json"; "Accept" = "application/json" }
+                  Add-Type -AssemblyName System.IO.Compression.FileSystem
+                  $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+
+                  $invalidCount = 0
+                  $invalidEntries = @()
+                  foreach ($entry in $zip.Entries) {
+                      if (-not $entry.Name.EndsWith('.json')) { continue }
+                      $fn = $entry.Name.ToLower()
+                      $ot = 'WORKFLOW'
+                      if ($fn.EndsWith('.schedule.json')) { $ot = 'SCHEDULE' }
+                      elseif ($fn.EndsWith('.workingdayscalendar.json') -or $fn.EndsWith('.calendar.json')) { $ot = 'WORKINGDAYSCALENDAR' }
+                      elseif ($fn.EndsWith('.nonworkingdayscalendar.json')) { $ot = 'NONWORKINGDAYSCALENDAR' }
+                      elseif ($fn.EndsWith('.lock.json')) { $ot = 'LOCK' }
+                      elseif ($fn.EndsWith('.jobresource.json')) { $ot = 'JOBRESOURCE' }
+                      elseif ($fn.EndsWith('.noticeboard.json')) { $ot = 'NOTICEBOARD' }
+                      elseif ($fn.EndsWith('.fileordersource.json')) { $ot = 'FILEORDERSOURCE' }
+                      elseif ($fn.EndsWith('.jobtemplate.json')) { $ot = 'JOBTEMPLATE' }
+                      $in = $entry.Name -replace '\.(workflow|schedule|workingdayscalendar|nonworkingdayscalendar|calendar|lock|jobresource|noticeboard|fileordersource|jobtemplate)\.json$', '' -replace '\.json$', ''
+                      $rd = ($entry.FullName -replace '\\','/' -replace '/[^/]+$','')
+                      $ip = if ($rd) { "$destFolder/$rd/$in" } else { "$destFolder/$in" }
+                      $ip = $ip -replace '/+', '/'
+                      $s = $entry.Open(); $r = New-Object System.IO.StreamReader($s)
+                      $rj = $r.ReadToEnd(); $r.Close(); $s.Close()
+
+                      # Validate each object JSON before posting it to JOC. If one
+                      # file is malformed, surface the exact zip entry + parser error
+                      # so the source file can be fixed quickly.
+                      $cfg = $null
+                      try {
+                          $cfg = $rj | ConvertFrom-Json -ErrorAction Stop
+                      } catch {
+                          $invalidCount++
+                          $invalidEntries += $entry.FullName
+                          Write-Host "  [ERR] Invalid JSON in zip entry '$($entry.FullName)' for inventory path '$ip': $($_.Exception.Message)" -ForegroundColor Yellow
+                          continue
+                      }
+
+                      # Build payload as an object and let ConvertTo-Json handle
+                      # all escaping. String concatenation can produce malformed
+                      # JSON when paths or content contain special characters.
+                      $pl = @{
+                          objectType    = $ot
+                          path          = $ip
+                          configuration = $cfg
+                      } | ConvertTo-Json -Depth 100 -Compress
+                      try {
+                          $null = Invoke-RestMethod -Uri "$jocUrl/joc/api/inventory/store" -Method Post -Body $pl -Headers $aH -TimeoutSec 30
+                          Write-Host "  [OK] Stored: $ip"; $storedCount++
+                      } catch {
+                          $sc = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { "N/A" }
+                          # Surface the real JOC error (e.g. duplicate object name). JS7
+                          # requires object names to be UNIQUE across the whole inventory,
+                          # not just per folder - two workflows sharing a name will fail
+                          # here with the second store rejected.
+                          $errBody = ""
+                          if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+                              $errBody = $_.ErrorDetails.Message
+                          } elseif ($_.Exception.Response) {
+                              try {
+                                  $sr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                                  $errBody = $sr.ReadToEnd(); $sr.Close()
+                              } catch {}
+                          }
+                          Write-Host "  [ERR] Store failed: $ip ($sc) $errBody" -ForegroundColor Yellow
+                      }
+                      Start-Sleep -Milliseconds 500
+                  }
+                  $zip.Dispose()
+
+                  if ($invalidCount -gt 0) {
+                      $sample = ($invalidEntries | Select-Object -First 5) -join ', '
+                      Write-Host "##vso[task.logissue type=error]Detected $invalidCount invalid JSON object file(s) in the JS7 package. Example entries: $sample"
+                      try { $null = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/logout" -Method Post -Body "{}" -Headers @{"X-Access-Token"=$token;"Content-Type"="application/json"} -TimeoutSec 5 } catch {}
+                      Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
+                      return @{ Success = $false; Error = "Invalid JSON in JS7 package ($invalidCount file(s))" }
+                  }
+
+                  if ($storedCount -eq 0) {
+                      try { $null = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/logout" -Method Post -Body "{}" -Headers @{"X-Access-Token"=$token;"Content-Type"="application/json"} -TimeoutSec 5 } catch {}
+                      Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
+                      return @{ Success = $false; Error = "All import methods failed" }
+                  }
+              }
+
+              # Deploy to controller
+              $aH = @{ "X-Access-Token" = $token; "Content-Type" = "application/json"; "Accept" = "application/json" }
+              $dep = @($items | Where-Object { $_.ObjectType -in $deployableTypes })
+              $deployCount = 0
+              Write-Host "  Items: $($items.Count) total, $($dep.Count) deployable"
+              if ($dep.Count -gt 0) {
+                  # Build multiple body formats to handle different JOC API versions
+                  $dc1 = @($dep | ForEach-Object { @{ configuration = @{ objectType = $_.ObjectType; path = $_.InventoryPath } } })
+                  $dc2 = @($dep | ForEach-Object { @{ objectType = $_.ObjectType; path = $_.InventoryPath } })
+
+                  $deployAttempts = @(
+                      @{
+                          Endpoint = "/joc/api/inventory/deployment/deploy"
+                          Body = @{ controllerIds = @($controllerId); store = @{ draftConfigurations = $dc1 } } | ConvertTo-Json -Depth 10 -Compress
+                      },
+                      @{
+                          Endpoint = "/joc/api/inventory/deployment/deploy"
+                          Body = @{ controllerIds = @($controllerId); draftConfigurations = $dc2 } | ConvertTo-Json -Depth 10 -Compress
+                      },
+                      @{
+                          Endpoint = "/joc/api/inventory/deploy"
+                          Body = @{ controllerIds = @($controllerId); store = @{ draftConfigurations = $dc1 } } | ConvertTo-Json -Depth 10 -Compress
+                      },
+                      @{
+                          Endpoint = "/joc/api/inventory/deploy"
+                          Body = @{ controllerIds = @($controllerId); draftConfigurations = $dc2 } | ConvertTo-Json -Depth 10 -Compress
+                      },
+                      @{
+                          Endpoint = "/joc/api/publish/deploy"
+                          Body = @{ controllerIds = @($controllerId); store = @{ draftConfigurations = $dc1 } } | ConvertTo-Json -Depth 10 -Compress
+                      }
+                  )
+
+                  foreach ($attempt in $deployAttempts) {
+                      try {
+                          Write-Host "  [TRY] $($attempt.Endpoint) body=$($attempt.Body.Substring(0, [Math]::Min(200, $attempt.Body.Length)))..." -ForegroundColor DarkGray
+                          $null = Invoke-RestMethod -Uri "$jocUrl$($attempt.Endpoint)" -Method Post -Body ([System.Text.Encoding]::UTF8.GetBytes($attempt.Body)) -Headers $aH -TimeoutSec 30
+                          Write-Host "  [OK] Deployed $($dep.Count) items via $($attempt.Endpoint)" -ForegroundColor Green
+                          $deployCount = $dep.Count
+                          break
+                      } catch {
+                          $sc = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { "N/A" }
+                          $errBody = ""
+                          try {
+                              if ($_.Exception.Response) {
+                                  $sr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                                  $errBody = $sr.ReadToEnd(); $sr.Close()
+                              }
+                          } catch {}
+                          Write-Host "  [FAIL] ($sc) $($attempt.Endpoint): $errBody" -ForegroundColor Yellow
+                      }
+                  }
+
+                  if ($deployCount -eq 0) { Write-Host "  [WARN] All deploy attempts failed - deploy manually via JOC GUI" -ForegroundColor Yellow }
+              }
+
+              # Release releasable objects (calendars, schedules)
+              $releasableTypes = @('SCHEDULE', 'WORKINGDAYSCALENDAR', 'NONWORKINGDAYSCALENDAR', 'JOBTEMPLATE')
+              $rel = @($items | Where-Object { $_.ObjectType -in $releasableTypes })
+              $releaseCount = 0
+              if ($rel.Count -gt 0) {
+                  # Order matters: calendars MUST be released before schedules, because a
+                  # SCHEDULE references a WORKINGDAYSCALENDAR. If the schedule is released
+                  # first (or in the same batch ahead of the calendar) JOC rejects the
+                  # whole request with a JocError (HTTP 419). Sort calendars ahead of
+                  # schedules so dependencies are satisfied. JOBTEMPLATE has no
+                  # dependency on other releasables, so release it first (0) - this also
+                  # ensures the template exists before any workflow that references it is
+                  # opened/re-deployed in JOC.
+                  $relOrder = @{ 'JOBTEMPLATE' = 0; 'WORKINGDAYSCALENDAR' = 1; 'NONWORKINGDAYSCALENDAR' = 1; 'SCHEDULE' = 2 }
+                  $rel = @($rel | Sort-Object @{ Expression = { $relOrder[$_.ObjectType] } })
+
+                  Write-Host "  Releasing $($rel.Count) calendar/schedule object(s)..."
+                  # JS7 release API (/api/inventory/release) expects a flat 'update' array
+                  # of { path, objectType }. There is NO /api/publish/release endpoint -
+                  # release is an inventory-only operation. Build a couple of body shapes
+                  # to tolerate minor JOC version differences and always include auditLog.
+                  $auditLog = @{ comment = "Automated release ($environmentName)" }
+                  $relFlat = @($rel | ForEach-Object { @{ objectType = $_.ObjectType; path = $_.InventoryPath } })
+                  $relCfg  = @($rel | ForEach-Object { @{ configuration = @{ objectType = $_.ObjectType; path = $_.InventoryPath } } })
+
+                  $releaseAttempts = @(
+                      @{ Endpoint = "/joc/api/inventory/release"; Body = @{ update = $relFlat; auditLog = $auditLog } | ConvertTo-Json -Depth 10 -Compress },
+                      @{ Endpoint = "/joc/api/inventory/release"; Body = @{ update = @{ draftConfigurations = $relCfg }; auditLog = $auditLog } | ConvertTo-Json -Depth 10 -Compress }
+                  )
+
+                  foreach ($attempt in $releaseAttempts) {
+                      try {
+                          Write-Host "  [TRY] $($attempt.Endpoint) body=$($attempt.Body.Substring(0, [Math]::Min(200, $attempt.Body.Length)))..." -ForegroundColor DarkGray
+                          $null = Invoke-RestMethod -Uri "$jocUrl$($attempt.Endpoint)" -Method Post -Body ([System.Text.Encoding]::UTF8.GetBytes($attempt.Body)) -Headers $aH -TimeoutSec 30
+                          Write-Host "  [OK] Released $($rel.Count) items via $($attempt.Endpoint)" -ForegroundColor Green
+                          $releaseCount = $rel.Count
+                          break
+                      } catch {
+                          $sc = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { "N/A" }
+                          # JS7 returns the real error JSON in the response body. PowerShell
+                          # surfaces it via $_.ErrorDetails.Message; fall back to reading the
+                          # response stream only if ErrorDetails is empty.
+                          $errBody = ""
+                          if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+                              $errBody = $_.ErrorDetails.Message
+                          } elseif ($_.Exception.Response) {
+                              try {
+                                  $sr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                                  $errBody = $sr.ReadToEnd(); $sr.Close()
+                              } catch {}
+                          }
+                          Write-Host "  [FAIL] ($sc) $($attempt.Endpoint): $errBody" -ForegroundColor Yellow
+                      }
+                  }
+                  if ($releaseCount -eq 0) { Write-Host "  [WARN] Release endpoints failed - release manually via JOC GUI" -ForegroundColor Yellow }
+              }
+              
+              # Logout & cleanup - save items metadata for verification step
+              # Use a plain pipe-delimited file (ObjectType|InventoryPath), one line per item.
+              # This avoids the Windows PowerShell 5.1 ConvertTo-Json/ConvertFrom-Json quirk that
+              # collapses an array of single-property objects into one object with array properties.
+              $metaLines = @($items | ForEach-Object { "$($_.ObjectType)|$($_.InventoryPath)" })
+              Set-Content -Path "C:\Windows\Temp\js7_items_meta.txt" -Value $metaLines -Encoding UTF8
+              try { $null = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/logout" -Method Post -Body "{}" -Headers $aH -TimeoutSec 5 } catch {}
+              Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
+              return @{ Success = $true; Stored = $storedCount; Deployed = $deployCount; Released = $releaseCount }
+
+          } -ArgumentList $jocLocalUrl, $jocUser, $jocPass, $controllerId, $remoteZipPath, $destFolder, $environmentName
+
+          # Report result
+          if ($result -is [System.Array]) { $result = $result[-1] }
+
+          Write-Host ""
+          Write-Host "==========================================" -ForegroundColor Cyan
+          if ($result.Success -eq $true) {
+              Write-Host "  JS7 Deployment: SUCCESS ($environmentName)" -ForegroundColor Green
+              Write-Host "  Stored: $($result.Stored) | Deployed: $($result.Deployed) | Released: $($result.Released)" -ForegroundColor Green
+          } else {
+              Write-Host "  JS7 Deployment: FAILED" -ForegroundColor Red
+              Write-Host "  Error: $($result.Error)" -ForegroundColor Red
+              throw "JS7 deployment failed: $($result.Error)"
+          }
+          Write-Host "==========================================" -ForegroundColor Cyan
+      }
+      finally {
+          if ($session) { Remove-PSSession -Session $session }
+      }
+    condition: eq(variables['js7HasFiles'], 'true')
+    displayName: "Import & Deploy JS7 via JOC API"
+    env:
+      JS7_ENVIRONMENT: ${{ parameters.environment }}
+      JS7_JOC_URL: ${{ parameters.jocUrl }}
+      JS7_JOC_USER: ${{ parameters.jocUser }}
+      JS7_JOC_PASSWORD: ${{ parameters.jocPassword }}
+      JS7_CONTROLLER_ID: ${{ parameters.controllerId }}
+      JS7_DEST_FOLDER: ${{ parameters.destFolder }}
+      JS7_REMOTE_USERNAME: ${{ parameters.username }}
+      JS7_REMOTE_PASSWORD: ${{ parameters.password }}
+
+  # Step 4: Verify deployment
+  - powershell: |
+      $ErrorActionPreference = 'Stop'
+
+      $resolvedServer = "$(js7ResolvedServer)"
+      $jocUrl         = "${{ parameters.jocUrl }}".TrimEnd('/')
+      $jocUser        = "${{ parameters.jocUser }}"
+      $jocPass        = "${{ parameters.jocPassword }}"
+
+      Write-Host "--- Verifying JS7 Deployment ---" -ForegroundColor Cyan
+      Start-Sleep -Seconds 3
+
+      $secPass = ConvertTo-SecureString "${{ parameters.password }}" -AsPlainText -Force
+      $cred = New-Object System.Management.Automation.PSCredential("${{ parameters.username }}", $secPass)
+      Set-Item WSMan:\localhost\Client\TrustedHosts -Value "$resolvedServer" -Force
+      $sessionOpts = New-PSSessionOption -OperationTimeout 60000 -OpenTimeout 30000
+      $session = New-PSSession -ConnectionUri "http://${resolvedServer}:5985/wsman" -Credential $cred -Authentication Negotiate -SessionOption $sessionOpts
+
+      $jocLocalUrl = $jocUrl -replace '://[^:/]+', '://localhost'
+
+      try {
+          Invoke-Command -Session $session -ScriptBlock {
+              param($jocUrl, $jocUser, $jocPass)
+
+              try {
+                  $code = 'using System.Net;using System.Security.Cryptography.X509Certificates;public class TrustAll2:ICertificatePolicy{public bool CheckValidationResult(ServicePoint s,X509Certificate c,WebRequest r,int p){return true;}}'
+                  Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
+                  [System.Net.ServicePointManager]::CertificatePolicy = New-Object TrustAll2
+              } catch {}
+              [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+              # Read items metadata saved by Step 3 (pipe-delimited: ObjectType|InventoryPath)
+              $metaFile = "C:\Windows\Temp\js7_items_meta.txt"
+              if (-not (Test-Path $metaFile)) {
+                  Write-Host "  [WARN] Items metadata file not found - skipping verification"
+                  return
+              }
+              $items = @(Get-Content $metaFile | Where-Object { $_ -and $_.Trim() -ne '' } | ForEach-Object {
+                  $parts = $_.Split('|', 2)
+                  [PSCustomObject]@{ ObjectType = $parts[0]; InventoryPath = $parts[1] }
+              })
+              Remove-Item $metaFile -Force -ErrorAction SilentlyContinue
+
+              # Match Step 3 behavior: probe protocol variants and use whichever
+              # endpoint actually responds from the remote host.
+              $urlsToTry = @($jocUrl)
+              if ($jocUrl.StartsWith('https://')) { $urlsToTry += $jocUrl.Replace('https://', 'http://') }
+              else { $urlsToTry += $jocUrl.Replace('http://', 'https://') }
+
+              $workingUrl = $null
+              foreach ($tryUrl in $urlsToTry) {
+                  try {
+                      $null = Invoke-WebRequest -Uri $tryUrl -TimeoutSec 10 -UseBasicParsing -ErrorAction Stop
+                      $workingUrl = $tryUrl; break
+                  } catch [System.Net.WebException] {
+                      if ($_.Exception.Response) { $workingUrl = $tryUrl; break }
+                  } catch {}
+              }
+              if (-not $workingUrl) {
+                  Write-Host "  [WARN] Verification endpoint not reachable for auth: $jocUrl"
+                  return
+              }
+              $jocUrl = $workingUrl
+              Write-Host "  [OK] Verification using endpoint: $jocUrl" -ForegroundColor DarkGray
+
+              $loginBody = @{ account = $jocUser; password = $jocPass } | ConvertTo-Json
+              $hdrs = @{ "Content-Type" = "application/json"; "Accept" = "application/json" }
+              try {
+                  $resp = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/login" -Method Post -Body $loginBody -Headers $hdrs -TimeoutSec 15
+                  $token = $resp.accessToken
+              } catch {
+                  # Try basic auth fallback
+                  try {
+                      $c64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${jocUser}:${jocPass}"))
+                      $hdrs["Authorization"] = "Basic $c64"
+                      $resp = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/login" -Method Post -Body "{}" -Headers $hdrs -TimeoutSec 15
+                      $token = $resp.accessToken
+                  } catch {
+                      Write-Host "  [WARN] Could not authenticate for verification: $($_.Exception.Message)"
+                      return
+                  }
+              }
+
+              $aH = @{ "X-Access-Token" = $token; "Content-Type" = "application/json"; "Accept" = "application/json" }
+              Start-Sleep -Seconds 2
+
+              foreach ($item in $items) {
+                  $body = @{ objectType = $item.ObjectType; path = $item.InventoryPath } | ConvertTo-Json -Compress
+                  try {
+                      $r = Invoke-RestMethod -Uri "$jocUrl/joc/api/inventory/read/configuration" -Method Post -Body $body -Headers $aH -TimeoutSec 15
+                      if ($r.deployed) { $st = 'Deployed' } elseif ($r.released) { $st = 'Released' } elseif ($r.valid) { $st = 'Valid' } else { $st = 'Stored' }
+                      Write-Host "  [$st] [$($item.ObjectType)] $($item.InventoryPath)"
+                  } catch { Write-Host "  [UNKNOWN] [$($item.ObjectType)] $($item.InventoryPath)" }
+              }
+
+              try { $null = Invoke-RestMethod -Uri "$jocUrl/joc/api/authentication/logout" -Method Post -Body "{}" -Headers $aH -TimeoutSec 5 } catch {}
+          } -ArgumentList $jocLocalUrl, $jocUser, $jocPass
+      }
+      finally {
+          if ($session) { Remove-PSSession -Session $session }
+      }
+
+      Write-Host "  JS7 deployment complete." -ForegroundColor Green
+    condition: eq(variables['js7HasFiles'], 'true')
+    displayName: "Verify JS7 Deployment"
+

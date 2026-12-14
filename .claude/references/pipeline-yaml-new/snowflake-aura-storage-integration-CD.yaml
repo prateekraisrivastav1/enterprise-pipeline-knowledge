@@ -1,0 +1,191 @@
+trigger: none
+pr: none
+
+pool: AflacAWSLinuxAgentPool
+
+parameters:
+- name: requireSnowflakeTrust
+  displayName: 'Fail if the Snowflake ARN / external ID are blank in the variable group (use for pass 2 and later runs)'
+  type: boolean
+  default: false
+
+resources:
+  pipelines:
+  - pipeline: snowflakeAuraCI
+    source: snowflake-aura-storage-integration-CI
+    trigger: true
+  repositories:
+  - repository: goldenbricks
+    type: github
+    name: Aflac-Prod/devx-pipeline-golden-bricks
+    endpoint: Aflac-Prod
+
+variables:
+- name: componentName
+  value: 'actuarial-it-snowflake'
+- name: asCode
+  value: '7987737'
+- name: applicationName
+  value: 'actuarial-data-warehouse-adw-generic-prod'
+- name: version
+  value: '$(resources.pipeline.snowflakeAuraCI.runName)'
+- name: terraformVersion
+  value: '1.17.2'
+- name: artifactName
+  value: 'snowflake-aura-storage-integration-terraform.zip'
+
+stages:
+# ── DEV (non-prod, account 952541799411, no approval) ─────────────────────────
+- stage: DEV
+  displayName: "Deploy to DEV (non-prod)"
+  variables:
+  - group: snowflake-aura-storage-integration-non-prod
+  jobs:
+  - deployment: TerraformDev
+    displayName: "Terraform Apply - DEV"
+    environment: DEV
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: '$(terraformVersion)'
+
+          - template: bricks/artifact-management-download.yml@goldenbricks
+            parameters:
+              artifactManagement:
+                - raw:
+                    name: 'snowflake-aura-storage-integration-terraform'
+                    version: '$(version)'
+
+          - bash: |
+              ARCHIVE_PATH=$(find "$(Build.ArtifactStagingDirectory)/downloaded/raw" -type f -name "$(artifactName)" | head -1)
+              if [ -z "${ARCHIVE_PATH}" ]; then
+                echo "Could not find $(artifactName)"
+                exit 1
+              fi
+              echo "##vso[task.setvariable variable=terraformArchivePath]${ARCHIVE_PATH}"
+            displayName: "Resolve Terraform archive path"
+
+          - task: ExtractFiles@1
+            inputs:
+              archiveFilePatterns: '$(terraformArchivePath)'
+              destinationFolder: '$(Build.ArtifactStagingDirectory)/terraform'
+              cleanDestinationFolder: true
+              overwriteExistingFiles: false
+
+          - task: AWSShellScript@1
+            displayName: "Bootstrap state backend - DEV"
+            inputs:
+              awsCredentials: '952541799411_aws-deployment-user'
+              regionName: 'us-east-1'
+              scriptType: 'inline'
+              inlineScript: |
+                bash $(Build.ArtifactStagingDirectory)/terraform/bootstrap/bootstrap-state.sh non-prod us-east-1
+
+          - task: AWSShellScript@1
+            displayName: "Terraform plan and apply - DEV"
+            inputs:
+              awsCredentials: '952541799411_aws-deployment-user'
+              regionName: 'us-east-1'
+              scriptType: 'inline'
+              inlineScript: |
+                set -e
+                aws sts get-caller-identity
+                ARN='$(snowflake_iam_user_arn)'
+                EXT='$(snowflake_external_id)'
+                case "$ARN" in '$('*) ARN="" ;; esac
+                case "$EXT" in '$('*) EXT="" ;; esac
+                if [ -n "$ARN" ] && [ -n "$EXT" ]; then
+                  export TF_VAR_snowflake_iam_user_arn="$ARN" TF_VAR_snowflake_external_id="$EXT"
+                  echo "Role trust: Snowflake IAM user with external ID (from variable group)"
+                elif [ "${{ parameters.requireSnowflakeTrust }}" = "True" ]; then
+                  echo "requireSnowflakeTrust is set but the variable group values are blank"
+                  exit 1
+                else
+                  echo "Role trust: account-root placeholder (variable group values blank)"
+                fi
+                cd $(Build.ArtifactStagingDirectory)/terraform/snowflake-aura-storage-integration
+                terraform init -input=false -backend-config=envs/non-prod/backend.hcl
+                terraform plan -input=false -var-file=envs/non-prod/terraform.tfvars -out=tfplan
+                terraform apply -input=false tfplan
+
+# ── PROD (account 996866550006, approval configured on the PROD environment) ──
+# Runs only for builds of main, so the AIST-2505 branch deploys to DEV only.
+- stage: PROD
+  displayName: "Deploy to PROD"
+  dependsOn: DEV
+  condition: and(succeeded(), eq(variables['resources.pipeline.snowflakeAuraCI.sourceBranch'], 'refs/heads/main'))
+  variables:
+  - group: snowflake-aura-storage-integration-prod
+  jobs:
+  - deployment: TerraformProd
+    displayName: "Terraform Apply - PROD"
+    environment: PROD
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: '$(terraformVersion)'
+
+          - template: bricks/artifact-management-download.yml@goldenbricks
+            parameters:
+              artifactManagement:
+                - raw:
+                    name: 'snowflake-aura-storage-integration-terraform'
+                    version: '$(version)'
+
+          - bash: |
+              ARCHIVE_PATH=$(find "$(Build.ArtifactStagingDirectory)/downloaded/raw" -type f -name "$(artifactName)" | head -1)
+              if [ -z "${ARCHIVE_PATH}" ]; then
+                echo "Could not find $(artifactName)"
+                exit 1
+              fi
+              echo "##vso[task.setvariable variable=terraformArchivePath]${ARCHIVE_PATH}"
+            displayName: "Resolve Terraform archive path"
+
+          - task: ExtractFiles@1
+            inputs:
+              archiveFilePatterns: '$(terraformArchivePath)'
+              destinationFolder: '$(Build.ArtifactStagingDirectory)/terraform'
+              cleanDestinationFolder: true
+              overwriteExistingFiles: false
+
+          - task: AWSShellScript@1
+            displayName: "Bootstrap state backend - PROD"
+            inputs:
+              awsCredentials: '996866550006_aws-deployment-user'
+              regionName: 'us-east-1'
+              scriptType: 'inline'
+              inlineScript: |
+                bash $(Build.ArtifactStagingDirectory)/terraform/bootstrap/bootstrap-state.sh prod us-east-1
+
+          - task: AWSShellScript@1
+            displayName: "Terraform plan and apply - PROD"
+            inputs:
+              awsCredentials: '996866550006_aws-deployment-user'
+              regionName: 'us-east-1'
+              scriptType: 'inline'
+              inlineScript: |
+                set -e
+                aws sts get-caller-identity
+                ARN='$(snowflake_iam_user_arn)'
+                EXT='$(snowflake_external_id)'
+                case "$ARN" in '$('*) ARN="" ;; esac
+                case "$EXT" in '$('*) EXT="" ;; esac
+                if [ -n "$ARN" ] && [ -n "$EXT" ]; then
+                  export TF_VAR_snowflake_iam_user_arn="$ARN" TF_VAR_snowflake_external_id="$EXT"
+                  echo "Role trust: Snowflake IAM user with external ID (from variable group)"
+                elif [ "${{ parameters.requireSnowflakeTrust }}" = "True" ]; then
+                  echo "requireSnowflakeTrust is set but the variable group values are blank"
+                  exit 1
+                else
+                  echo "Role trust: account-root placeholder (variable group values blank)"
+                fi
+                cd $(Build.ArtifactStagingDirectory)/terraform/snowflake-aura-storage-integration
+                terraform init -input=false -backend-config=envs/prod/backend.hcl
+                terraform plan -input=false -var-file=envs/prod/terraform.tfvars -out=tfplan
+                terraform apply -input=false tfplan

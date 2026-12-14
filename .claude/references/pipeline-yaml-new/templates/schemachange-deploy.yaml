@@ -1,0 +1,170 @@
+# Reusable template for Snowflake schemachange deployment
+# Deploys each ordered subdirectory sequentially to respect execution order
+
+parameters:
+  - name: environment
+    type: string
+    values: [UAT, PROD]
+  - name: dryRun
+    type: boolean
+    default: false
+  - name: orderedRoot
+    type: string
+  - name: secureFileName
+    type: string
+  - name: sfAccount
+    type: string
+  - name: sfUser
+    type: string
+  - name: sfRole
+    type: string
+  - name: sfWarehouse
+    type: string
+  - name: sfDatabase
+    type: string
+  - name: sfPassphrase
+    type: string
+  - name: changeHistorySchema
+    type: string
+    default: "SCHEMACHANGE"
+  - name: changeHistoryTable
+    type: string
+    default: "CHANGE_HISTORY"
+
+steps:
+  - task: DownloadSecureFile@1
+    displayName: "Download Private Key (${{ parameters.environment }})"
+    name: privateKey
+    inputs:
+      secureFile: "${{ parameters.secureFileName }}"
+
+  - script: |
+      cp $(privateKey.secureFilePath) $(Pipeline.Workspace)/snowflake_key.p8
+      chmod 600 $(Pipeline.Workspace)/snowflake_key.p8
+    displayName: "Setup Private Key"
+
+  - script: |
+      pip install schemachange --quiet 2>&1 | tail -5
+      python3 -c "import schemachange; print('schemachange installed successfully')"
+    displayName: "Install schemachange"
+
+  - script: |
+      ORDERED_ROOT="${{ parameters.orderedRoot }}"
+      DRY_RUN="${{ parameters.dryRun }}"
+      ENV="${{ parameters.environment }}"
+
+      # Check for SQL files
+      TOTAL_FILES=$(find "$ORDERED_ROOT" -name "*.sql" -type f 2>/dev/null | wc -l)
+      if [ "$TOTAL_FILES" -eq 0 ]; then
+        echo "##[warning]No SQL files found in ordered directory"
+        exit 0
+      fi
+
+      if [ "$DRY_RUN" = "True" ]; then
+        MODE_LABEL="DRY RUN"
+        DRY_RUN_FLAG="--dry-run"
+      else
+        MODE_LABEL="DEPLOYING"
+        DRY_RUN_FLAG=""
+      fi
+
+      echo "=========================================="
+      echo "  $MODE_LABEL Snowflake to $ENV"
+      echo "=========================================="
+      echo "  Total files: $TOTAL_FILES"
+      echo ""
+
+      # Generate connections.toml
+      CONN_DIR="$(Pipeline.Workspace)/.snowflake"
+      mkdir -p "$CONN_DIR"
+      cat > "$CONN_DIR/connections.toml" <<TOML
+      [default]
+      account = "$SF_ACCOUNT"
+      user = "$SF_USER"
+      role = "$SF_ROLE"
+      warehouse = "$SF_WAREHOUSE"
+      database = "$SF_DATABASE"
+      authenticator = "SNOWFLAKE_JWT"
+      private_key_file = "$(Pipeline.Workspace)/snowflake_key.p8"
+      private_key_file_pwd = "$SF_PASSPHRASE"
+      TOML
+      sed -i 's/^[[:space:]]*//' "$CONN_DIR/connections.toml"
+      chmod 0600 "$CONN_DIR/connections.toml"
+
+      CHANGE_HISTORY="$SF_DATABASE.${{ parameters.changeHistorySchema }}.${{ parameters.changeHistoryTable }}"
+
+      # Deploy each ordered subdirectory sequentially (01, 02, ... 11, 99)
+      FAILED=0
+      APPLIED=0
+
+      for ORDER_DIR in $(find "$ORDERED_ROOT" -mindepth 1 -maxdepth 1 -type d | sort); do
+        ORDER_NUM=$(basename "$ORDER_DIR")
+        FILE_COUNT=$(find "$ORDER_DIR" -name "*.sql" -type f | wc -l)
+
+        if [ "$FILE_COUNT" -eq 0 ]; then
+          continue
+        fi
+
+        # Map order number to object type for display
+        case "$ORDER_NUM" in
+          01) OBJ_TYPE="File Formats" ;;
+          02) OBJ_TYPE="Stages" ;;
+          03) OBJ_TYPE="Sequences" ;;
+          04) OBJ_TYPE="Tables" ;;
+          05) OBJ_TYPE="Streams" ;;
+          06) OBJ_TYPE="Views" ;;
+          07) OBJ_TYPE="Functions" ;;
+          08) OBJ_TYPE="Stored Procedures" ;;
+          09) OBJ_TYPE="Tasks" ;;
+          10) OBJ_TYPE="Pipes" ;;
+          11) OBJ_TYPE="Versioned Migrations" ;;
+          *)  OBJ_TYPE="Other" ;;
+        esac
+
+        echo ""
+        echo "--- [$ORDER_NUM] $OBJ_TYPE ($FILE_COUNT files) ---"
+        find "$ORDER_DIR" -name "*.sql" -type f | sort | while read -r f; do
+          echo "    $(basename "$f")"
+        done
+
+        schemachange deploy \
+          --connections-file-path "$CONN_DIR/connections.toml" \
+          --connection-name "default" \
+          --root-folder "$ORDER_DIR" \
+          -c "$CHANGE_HISTORY" \
+          --create-change-history-table \
+          $DRY_RUN_FLAG \
+          --verbose \
+          2>&1
+
+        RC=$?
+        if [ $RC -ne 0 ]; then
+          echo "##[error]Failed deploying [$ORDER_NUM] $OBJ_TYPE"
+          FAILED=1
+          break
+        fi
+
+        APPLIED=$((APPLIED + FILE_COUNT))
+      done
+
+      rm -f "$CONN_DIR/connections.toml"
+
+      echo ""
+      echo "=========================================="
+      if [ $FAILED -ne 0 ]; then
+        echo "  [FAILED] Deployment failed"
+        exit 1
+      elif [ "$DRY_RUN" = "True" ]; then
+        echo "  [OK] Dry run passed ($APPLIED files validated)"
+      else
+        echo "  [OK] Deployed $APPLIED files to $ENV"
+      fi
+      echo "=========================================="
+    displayName: "Schemachange ${{ parameters.environment }} (dryRun=${{ parameters.dryRun }})"
+    env:
+      SF_ACCOUNT: ${{ parameters.sfAccount }}
+      SF_USER: ${{ parameters.sfUser }}
+      SF_ROLE: ${{ parameters.sfRole }}
+      SF_WAREHOUSE: ${{ parameters.sfWarehouse }}
+      SF_DATABASE: ${{ parameters.sfDatabase }}
+      SF_PASSPHRASE: ${{ parameters.sfPassphrase }}
